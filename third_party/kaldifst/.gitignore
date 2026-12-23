@@ -1,0 +1,14 @@
+build
+__pycache__
+bak-*
+Testing
+dist
+*.egg-info
+*.svg
+*.gv
+*.fst
+*.scp
+*.ark
+*.so
+*.dylib
+*.pyd

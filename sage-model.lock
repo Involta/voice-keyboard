@@ -1,0 +1,13 @@
+# Нейросеть исправления ошибок SAGE: ai-forever/sage-fredt5-distilled-95m (Hugging Face, MIT),
+# ревизия ed51b4a46603931380951a3d8456685c9215864f. Веса в git не кладутся.
+# Конвертация в ONNX (encoder + decoder с KV-кэшем, int8) — README и scripts/ каталога модели.
+# Каталог моделей: env VOICELAB_MODELS_DIR, voicelab.modelsDir в local.properties, иначе .cache/assets/models (build.sh).
+# sha256, путь от каталога моделей, имя в assets/sage/[, имя файла в релизе — если не совпадает с именем файла пути].
+# tokens.txt и merges.txt в релизе — sage-tokens.txt и sage-merges.txt (не путать с tokens.e2e.txt GigaAM).
+593d6801412d998a7df31c60b64aae7523279a26b6b7ee274f6ee5b28c031ffa sage-fredt5-distilled-95m/onnx/encoder_model.int8.onnx encoder.int8.onnx
+cba8257b5ad0a5f9305f6e5622cd8ef00a760ba91d8f13bbd62d694ee6a35515 sage-fredt5-distilled-95m/onnx/decoder_model_merged.int8.onnx decoder.int8.onnx
+f130587a9cc86749fc77bb9aac393259a4d05acb6bcd5b0486392a19540581b3 sage-fredt5-distilled-95m/onnx/tokens.txt tokens.txt sage-tokens.txt
+bd05ba8658a199897510cd84cd98ec1424c812259db6e03319c33a5bfcac2b90 sage-fredt5-distilled-95m/onnx/merges.txt merges.txt sage-merges.txt
+# Build download source (build.sh): GitHub release with every file of this lock as an asset named
+# by the 4th column, otherwise by the file name. ASSETS_URL overrides this line; tools/make-release-assets.sh prepares the files.
+assets_url = https://github.com/Involta/voice-keyboard/releases/download/v1.0

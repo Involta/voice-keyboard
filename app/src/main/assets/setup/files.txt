@@ -1,0 +1,24 @@
+# Файлы моделей и словарей для мастера настройки (шаг «Загрузка модели и словарей»).
+# Формат: sha256 байт путь-в-assets url распаковка ("-" — пусто). Сверяется с gigaam-models.lock,
+# sage-model.lock и dictionaries.lock тестом SetupManifestTest.
+# Адрес — assets_url lock-файла + имя файла в релизе (4-я колонка lock, если есть); в APK этих файлов нет.
+
+# Распознавание речи — GigaAM v4
+c0eb2185b884ceaef5f0ab79d01f6032591577f1aabbf04b85e7e157436ed69c 241144602 gigaam/v4_rnnt_640ms_stream_step.int8.onnx https://github.com/Involta/voice-keyboard/releases/download/v1.0/v4_rnnt_640ms_stream_step.int8.onnx -
+ace0f495c4f57cf8c09e1c961e7b811693b26066627bd7e2dddb46548fe2a570 3228803 gigaam/v4_rnnt_640ms_stream_frontend.onnx https://github.com/Involta/voice-keyboard/releases/download/v1.0/v4_rnnt_640ms_stream_frontend.onnx -
+9d670e5d65660991c9b4bc634ebbbb1833b7ae2e591bcdf02b64087742fc9012 4599971 gigaam/v4_rnnt_640ms_e2e_decoder.onnx https://github.com/Involta/voice-keyboard/releases/download/v1.0/v4_rnnt_640ms_e2e_decoder.onnx -
+2562c6928dddd340910e8fec75094417d7cbadea7dcea7d4df99892397a19cff 2712939 gigaam/v4_rnnt_640ms_e2e_joint.onnx https://github.com/Involta/voice-keyboard/releases/download/v1.0/v4_rnnt_640ms_e2e_joint.onnx -
+4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38b3fbc9275e923 9982 gigaam/tokens.e2e.txt https://github.com/Involta/voice-keyboard/releases/download/v1.0/tokens.e2e.txt -
+f547bcb38e071694ef1ddb25d9d40c86b4ab88cd0b16ab9fd52f27dd52c48e39 14686 gigaam/v4_rnnt_640ms_e2e_tokenizer.model https://github.com/Involta/voice-keyboard/releases/download/v1.0/v4_rnnt_640ms_e2e_tokenizer.model -
+c36a18d3e9553e0e0632b58b883c4021ee8afbdf43d55e79f11bc787f456e016 13039 gigaam/bpe.vocab https://github.com/Involta/voice-keyboard/releases/download/v1.0/bpe.vocab -
+
+# Исправление ошибок — SAGE
+593d6801412d998a7df31c60b64aae7523279a26b6b7ee274f6ee5b28c031ffa 57522341 sage/encoder.int8.onnx https://github.com/Involta/voice-keyboard/releases/download/v1.0/encoder_model.int8.onnx -
+cba8257b5ad0a5f9305f6e5622cd8ef00a760ba91d8f13bbd62d694ee6a35515 77503102 sage/decoder.int8.onnx https://github.com/Involta/voice-keyboard/releases/download/v1.0/decoder_model_merged.int8.onnx -
+f130587a9cc86749fc77bb9aac393259a4d05acb6bcd5b0486392a19540581b3 1223048 sage/tokens.txt https://github.com/Involta/voice-keyboard/releases/download/v1.0/sage-tokens.txt -
+bd05ba8658a199897510cd84cd98ec1424c812259db6e03319c33a5bfcac2b90 1270925 sage/merges.txt https://github.com/Involta/voice-keyboard/releases/download/v1.0/sage-merges.txt -
+
+# Словари подсказок и форм слов
+c23e946539581c34b151cde96847f23716fb9cf9306aa67a05faa58a4a11c6c2 28574675 dict/main_ru.dict https://github.com/Involta/voice-keyboard/releases/download/v1.0/main_ru-v24.dict -
+718bac64c73c10c16073a199402657283d9b64c04188b694f6d3e9b0d85440f4 8442043 dict/morph/ https://github.com/Involta/voice-keyboard/releases/download/v1.0/pymorphy3_dicts_ru-2.4.417150.4580142-py2.py3-none-any.whl pymorphy3_dicts_ru/data/
+c8eea028d77ba807192651b06467d96a3b92c194a6054c664b36079a5f0a78db 2498830 dict/main_en_us.dict https://github.com/Involta/voice-keyboard/releases/download/v1.0/main_en_us-v5.dict -

@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Русский: система на русском (values — английский по умолчанию). Тексты — слово в слово как до 293. -->
+    <!-- Общие -->
+    <string name="back">Назад</string>
+    <string name="cancel">Отмена</string>
+    <string name="close">Закрыть</string>
+    <string name="later">Позже</string>
+    <string name="delete">Удалить</string>
+    <string name="download">Загрузить</string>
+    <string name="retry">Повторить</string>
+    <string name="swipe_left_to_delete">Свайп влево по строке — удалить</string>
+    <!-- Настройки -->
+    <string name="settings_autocorrect">Автокоррекция</string>
+    <string name="settings_autocorrect_hint">Исправлять опечатки при вводе</string>
+    <string name="settings_suggest_log">Лог автозамены</string>
+    <string name="settings_suggest_log_hint">Исправлено автозаменой или нейросетью: %1$d</string>
+    <string name="settings_learned">Исправления</string>
+    <string name="settings_learned_hint">Слова, которые запомнила клавиатура</string>
+    <string name="settings_dictionary">Словарь</string>
+    <string name="settings_dictionary_hint">Имена, термины и редкие слова</string>
+    <string name="settings_gestures">Жесты в редакторе</string>
+    <string name="settings_gestures_hint">Свайп влево — удалить,\nсвайп вниз — новая строка</string>
+    <string name="settings_theme">Тема</string>
+    <string name="theme_white">Белая</string>
+    <string name="theme_black">Чёрная</string>
+    <string name="theme_system">Системная</string>
+    <string name="settings_debug_hint">Свайп влево по клавиатуре — отладочный режим</string>
+    <string name="settings_probe">Проверка</string>
+    <string name="settings_probe_hint">Попробуйте набрать текст</string>
+    <string name="settings_version">Версия %1$s</string>
+    <string name="about_dictionaries">Словари подсказок (русский и английский): Leipzig Corpora Collection, CC BY 4.0; английский — сборка aosp-dictionaries (Helium314)</string>
+    <string name="about_morph">Словарь форм: OpenCorpora, CC BY-SA</string>
+    <string name="about_font">Шрифт: Involta Volki (© Involta), на клавишах — со знаками Inter (© The Inter Project Authors), SIL Open Font License 1.1 — текст лицензии</string>
+    <string name="about_fix">Исправление ошибок: нейросеть SAGE (ai-forever), MIT; ONNX Runtime (Microsoft), MIT</string>
+    <string name="metered_title">Нет Wi-Fi</string>
+    <string name="metered_text">Осталось загрузить %1$d МБ через мобильный интернет. Продолжить?</string>
+    <!-- Словарь -->
+    <string name="dictionary_add_word">Добавить слово</string>
+    <string name="dictionary_search">Поиск</string>
+    <string name="dictionary_empty">Слов пока нет</string>
+    <string name="dictionary_not_found">Ничего не найдено</string>
+    <string name="dictionary_new_word">Новое слово</string>
+    <string name="dictionary_word">Слово</string>
+    <string name="dictionary_add">Добавить</string>
+    <string name="dictionary_error_empty">Введите слово</string>
+    <string name="dictionary_error_not_one">Только одно слово</string>
+    <string name="dictionary_error_exists">Уже есть в словаре</string>
+    <string name="dictionary_error_full">Словарь заполнен</string>
+    <!-- Мастер настройки. %1$s — название клавиатуры (выделяется жирным). -->
+    <string name="wizard_enable_title">Включите клавиатуру</string>
+    <string name="wizard_enable_text">Откроются настройки Android. Найдите %1$s, включите переключатель и нажмите «ОК» в предупреждении системы.</string>
+    <string name="wizard_enable_button">Включить клавиатуру</string>
+    <string name="wizard_select_title">Сделайте её основной</string>
+    <string name="wizard_select_text">В списке, который откроется, выберите %1$s. Так она станет клавиатурой по умолчанию.</string>
+    <string name="wizard_select_button">Выбрать Involta Voice Keyboard</string>
+    <string name="wizard_mic_title">Разрешите микрофон</string>
+    <string name="wizard_mic_text">Он нужен для диктовки. Речь распознаётся прямо на телефоне и никуда не отправляется.</string>
+    <string name="wizard_mic_button">Разрешить микрофон</string>
+    <string name="wizard_download_title">Загрузка модели и словарей</string>
+    <string name="wizard_download_text">Загружаются один раз, дальше всё работает без интернета.</string>
+    <string name="wizard_download_size">%1$d из %2$d МБ</string>
+    <string name="wizard_download_failed">Не удалось загрузить. Проверьте подключение к интернету.</string>
+    <string name="wizard_pause">Пауза</string>
+    <string name="wizard_continue">Продолжить</string>
+    <string name="wizard_done_title">Всё готово</string>
+    <string name="wizard_done_text">Клавиатура включена, модели загружены.</string>
+    <string name="wizard_done_button">Открыть настройки</string>
+    <!-- Экран диктовки -->
+    <string name="dictation_speak">Говорите…</string>
+    <string name="dictation_loading">Загрузка модели… говорите, звук не потеряется</string>
+    <string name="dictation_text_hint">Текст сообщения</string>
+    <string name="dictation_discard">Закрыть без вставки</string>
+    <string name="dictation_next">Далее</string>
+    <string name="dictation_undo">Отменить</string>
+    <string name="dictation_redo">Повторить</string>
+    <string name="dictation_pause">Пауза</string>
+    <string name="dictation_erase_word">Стереть слово</string>
+    <string name="dictation_new_line">Новая строка</string>
+    <string name="drum_delete">Удалить</string>
+    <string name="drum_replace">Заменить</string>
+    <string name="mic_denied">Нет доступа к микрофону. Разрешите его в настройках.</string>
+    <string name="mic_open_settings">Перейти в настройки</string>
+    <string name="error_model_not_downloaded">модель речи ещё не загружена: откройте настройки и завершите шаг загрузки</string>
+    <string name="error_no_engine_emulator">голосовой ввод недоступен в сборке для эмулятора</string>
+    <string name="error_mic_unavailable">Микрофон недоступен</string>
+    <string name="error_mic_unavailable_reason">Микрофон недоступен: %1$s</string>
+    <string name="error_mic_silenced">Система заглушила микрофон. Закройте окно и откройте клавиатуру заново.</string>
+    <string name="error_model_failed">Модель не загрузилась: %1$s</string>
+    <!-- Панель эмодзи -->
+    <string name="emoji_recent">Недавние</string>
+    <string name="emoji_smileys">Смайлы</string>
+    <string name="emoji_people">Люди</string>
+    <string name="emoji_nature">Природа</string>
+    <string name="emoji_food">Еда</string>
+    <string name="emoji_travel">Места</string>
+    <string name="emoji_activities">Занятия</string>
+    <string name="emoji_objects">Предметы</string>
+    <string name="emoji_symbols">Символы</string>
+    <string name="emoji_flags">Флаги</string>
+
+    <!-- Экран «Исправления» (сборка 293) -->
+    <string name="learned_clear_all">Очистить всё</string>
+    <string name="learned_empty">Пока пусто. Клавиатура запоминает, что вы выбираете в подсказках вместо набранного, какие автозамены отменяете и какие слова оставляете как есть.</string>
+    <string name="learned_footer">Нажмите на слово — почему оно здесь\nСвайп влево по строке — удалить</string>
+    <string name="learned_clear_title">Очистить исправления?</string>
+    <string name="learned_clear_text">Клавиатура забудет все исправления и слова (%1$d). Отменить нельзя.</string>
+    <string name="learned_clear">Очистить</string>
+    <string name="learned_own_done">Вы %1$s написали «%2$s» без исправления. Теперь клавиатура считает его вашим словом и не исправляет.</string>
+    <string name="learned_own_progress">Вы %1$s написали «%2$s» без исправления. Ещё %3$s — и клавиатура перестанет его исправлять.</string>
+    <string name="learned_forbidden">Вы дважды отменили исправление «%1$s» на «%2$s». Теперь клавиатура так не исправляет.</string>
+    <string name="learned_undone">Вы отменили исправление «%1$s» на «%2$s». Если отмените ещё раз, клавиатура перестанет так исправлять.</string>
+    <string name="learned_accepted_done">Вы %1$s согласились с исправлением «%2$s» на «%3$s». Теперь клавиатура предлагает его охотнее.</string>
+    <string name="learned_accepted_progress">Вы %1$s согласились с исправлением «%2$s» на «%3$s». После %4$d раз клавиатура будет предлагать его охотнее.</string>
+    <plurals name="learned_times">
+        <item quantity="one">%1$d раз</item>
+        <item quantity="few">%1$d раза</item>
+        <item quantity="many">%1$d раз</item>
+        <item quantity="other">%1$d раза</item>
+    </plurals>
+    <plurals name="learned_times_more">
+        <item quantity="one">%1$d раз</item>
+        <item quantity="few">%1$d раза</item>
+        <item quantity="many">%1$d раз</item>
+        <item quantity="other">%1$d раза</item>
+    </plurals>
+</resources>

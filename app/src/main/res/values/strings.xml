@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Язык по умолчанию — английский (любая система, кроме русской); русский — values-ru (сборка 293). -->
+    <string name="app_name" translatable="false">Involta Voice Keyboard</string>
+    <string name="subtype_ru" translatable="false">Русский</string>
+    <string name="subtype_en" translatable="false">English</string>
+    <!-- Общие -->
+    <string name="back">Back</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="later">Not Now</string>
+    <string name="delete">Delete</string>
+    <string name="download">Download</string>
+    <string name="retry">Retry</string>
+    <string name="swipe_left_to_delete">Swipe left on a row to delete</string>
+    <!-- Настройки -->
+    <string name="settings_autocorrect">Autocorrect</string>
+    <string name="settings_autocorrect_hint">Fix typos as you type</string>
+    <string name="settings_suggest_log">Autocorrect log</string>
+    <string name="settings_suggest_log_hint">Fixed by autocorrect or AI: %1$d</string>
+    <string name="settings_learned">Corrections</string>
+    <string name="settings_learned_hint">Words the keyboard has learned</string>
+    <string name="settings_dictionary">Dictionary</string>
+    <string name="settings_dictionary_hint">Names, terms and rare words</string>
+    <string name="settings_gestures">Editor gestures</string>
+    <string name="settings_gestures_hint">Swipe left to delete,\nswipe down for a new line</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_white">Light</string>
+    <string name="theme_black">Dark</string>
+    <string name="theme_system">System</string>
+    <string name="settings_debug_hint">Swipe left on the keyboard for debug mode</string>
+    <string name="settings_probe">Try it</string>
+    <string name="settings_probe_hint">Type something to test</string>
+    <string name="settings_version">Version %1$s</string>
+    <string name="about_dictionaries">Suggestion dictionaries (Russian and English): Leipzig Corpora Collection, CC BY 4.0; English: aosp-dictionaries build (Helium314)</string>
+    <string name="about_morph">Word forms: OpenCorpora, CC BY-SA</string>
+    <string name="about_font">Font: Involta Volki (© Involta); on the keys with glyphs from Inter (© The Inter Project Authors), SIL Open Font License 1.1 — license text</string>
+    <string name="about_fix">Error correction: SAGE neural network (ai-forever), MIT; ONNX Runtime (Microsoft), MIT</string>
+    <string name="metered_title">No Wi-Fi</string>
+    <string name="metered_text">%1$d MB left to download over mobile data. Continue?</string>
+    <!-- Словарь -->
+    <string name="dictionary_add_word">Add word</string>
+    <string name="dictionary_search">Search</string>
+    <string name="dictionary_empty">No words yet</string>
+    <string name="dictionary_not_found">Nothing found</string>
+    <string name="dictionary_new_word">New Word</string>
+    <string name="dictionary_word">Word</string>
+    <string name="dictionary_add">Add</string>
+    <string name="dictionary_error_empty">Enter a word</string>
+    <string name="dictionary_error_not_one">One word only</string>
+    <string name="dictionary_error_exists">Already in the dictionary</string>
+    <string name="dictionary_error_full">Dictionary is full</string>
+    <!-- Мастер настройки. %1$s — название клавиатуры (выделяется жирным). -->
+    <string name="wizard_enable_title">Turn on the keyboard</string>
+    <string name="wizard_enable_text">Android settings will open. Find %1$s, turn it on and tap “OK” in the system warning.</string>
+    <string name="wizard_enable_button">Turn On Keyboard</string>
+    <string name="wizard_select_title">Make it your default</string>
+    <string name="wizard_select_text">In the list that opens, choose %1$s. It will become your default keyboard.</string>
+    <string name="wizard_select_button">Choose Involta Voice Keyboard</string>
+    <string name="wizard_mic_title">Allow the microphone</string>
+    <string name="wizard_mic_text">It’s needed for dictation. Speech is recognized right on your phone and never leaves it.</string>
+    <string name="wizard_mic_button">Allow Microphone</string>
+    <string name="wizard_download_title">Downloading model and dictionaries</string>
+    <string name="wizard_download_text">Downloaded once, then everything works offline.</string>
+    <string name="wizard_download_size">%1$d of %2$d MB</string>
+    <string name="wizard_download_failed">Couldn’t download. Check your internet connection.</string>
+    <string name="wizard_pause">Pause</string>
+    <string name="wizard_continue">Resume</string>
+    <string name="wizard_done_title">All set</string>
+    <string name="wizard_done_text">The keyboard is on and the models are downloaded.</string>
+    <string name="wizard_done_button">Open Settings</string>
+    <!-- Экран диктовки -->
+    <string name="dictation_speak">Speak now…</string>
+    <string name="dictation_loading">Loading model… keep talking, nothing will be lost</string>
+    <string name="dictation_text_hint">Message</string>
+    <string name="dictation_discard">Close without inserting</string>
+    <string name="dictation_next">Next</string>
+    <string name="dictation_undo">Undo</string>
+    <string name="dictation_redo">Redo</string>
+    <string name="dictation_pause">Pause</string>
+    <string name="dictation_erase_word">Delete word</string>
+    <string name="dictation_new_line">New line</string>
+    <string name="drum_delete">Delete</string>
+    <string name="drum_replace">Replace</string>
+    <string name="mic_denied">No microphone access. Allow it in Settings.</string>
+    <string name="mic_open_settings">Open Settings</string>
+    <string name="error_model_not_downloaded">the speech model isn’t downloaded yet: open Settings and finish the download step</string>
+    <string name="error_no_engine_emulator">voice input isn’t available in the emulator build</string>
+    <string name="error_mic_unavailable">Microphone unavailable</string>
+    <string name="error_mic_unavailable_reason">Microphone unavailable: %1$s</string>
+    <string name="error_mic_silenced">The system muted the microphone. Close this window and open the keyboard again.</string>
+    <string name="error_model_failed">Model failed to load: %1$s</string>
+    <!-- Панель эмодзи -->
+    <string name="emoji_recent">Recent</string>
+    <string name="emoji_smileys">Smileys</string>
+    <string name="emoji_people">People</string>
+    <string name="emoji_nature">Nature</string>
+    <string name="emoji_food">Food</string>
+    <string name="emoji_travel">Places</string>
+    <string name="emoji_activities">Activities</string>
+    <string name="emoji_objects">Objects</string>
+    <string name="emoji_symbols">Symbols</string>
+    <string name="emoji_flags">Flags</string>
+
+    <!-- Экран «Исправления» (сборка 293) -->
+    <string name="learned_clear_all">Clear all</string>
+    <string name="learned_empty">Nothing here yet. The keyboard remembers what you pick from suggestions instead of what you typed, which autocorrections you undo and which words you keep as they are.</string>
+    <string name="learned_footer">Tap a word to see why it’s here\nSwipe left on a row to delete</string>
+    <string name="learned_clear_title">Clear corrections?</string>
+    <string name="learned_clear_text">The keyboard will forget all corrections and words (%1$d). This can’t be undone.</string>
+    <string name="learned_clear">Clear</string>
+    <string name="learned_own_done">You typed “%2$s” %1$s without correction. Now the keyboard treats it as your word and won’t correct it.</string>
+    <string name="learned_own_progress">You typed “%2$s” %1$s without correction. Type it %3$s and the keyboard will stop correcting it.</string>
+    <string name="learned_forbidden">You undid the correction of “%1$s” to “%2$s” twice. The keyboard no longer makes it.</string>
+    <string name="learned_undone">You undid the correction of “%1$s” to “%2$s”. Undo it once more and the keyboard will stop making it.</string>
+    <string name="learned_accepted_done">You accepted the correction of “%2$s” to “%3$s” %1$s. Now the keyboard suggests it more readily.</string>
+    <string name="learned_accepted_progress">You accepted the correction of “%2$s” to “%3$s” %1$s. After %4$d times the keyboard will suggest it more readily.</string>
+    <plurals name="learned_times">
+        <item quantity="one">once</item>
+        <item quantity="other">%1$d times</item>
+    </plurals>
+    <plurals name="learned_times_more">
+        <item quantity="one">one more time</item>
+        <item quantity="other">%1$d more times</item>
+    </plurals>
+</resources>

@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+captures/
+
+# build.sh: downloaded tools, assets, native build; build output and log
+.cache/
+out/

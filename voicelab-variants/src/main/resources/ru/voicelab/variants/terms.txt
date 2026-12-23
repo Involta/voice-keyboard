@@ -1,0 +1,1040 @@
+# Словарь терминов Voice Keyboard.
+# Строка: Термин: как его слышит модель, через запятую.
+# Термины (левая часть) — это же hotwords для GigaAM.
+Zoom: зум, зом, зоом
+Figma: фигма
+Telegram: телеграм, телеграмм
+Ozon: озон
+М.Видео: эм видео, мвидео, эмвидео
+merge request: мердж реквест, мерж реквест, мердж риквест, мерж риквест
+staging: стейджинг, стэйджинг, стейжинг
+GitLab: гитлаб, гит лаб
+Jira: джира, жира, джр
+dashboard: дашборд, дэшборд
+Google Docs: гугл докс, гугл док
+FUTO: футо, фьюто
+
+# ===== IT: языки программирования и форматы =====
+Python: питон, пайтон, пайтен
+JavaScript: джаваскрипт, джава скрипт, жаваскрипт
+TypeScript: тайпскрипт, тайп скрипт
+Java: джава, жава
+Kotlin: котлин
+Swift: свифт
+Golang: голанг, го ланг
+Rust: раст
+Ruby: руби
+C++: си плюс плюс, сиплюсплюс
+C#: си шарп, сишарп
+PHP: пхп, пэхапэ, пи эйч пи
+Dart: дарт
+Perl: перл
+Haskell: хаскель, хаскелл
+Lua: луа
+SQL: эскьюэль, эс кью эль, сиквел
+NoSQL: носкл, ноу эс кью эль, носиквел
+GraphQL: графкуэль, граф кью эль, графкьюэль
+HTML: эйчтиэмэль, аштиэмэль, хтмл
+CSS: цсс, сиэсэс, си эс эс
+Sass: сасс
+SCSS: эс си эс эс, сксс
+Bash: баш
+PowerShell: пауэршелл, павершелл, пауэр шелл
+Objective-C: обджектив си
+WebAssembly: вебассембли, веб ассембли
+Solidity: солидити
+MATLAB: матлаб
+Delphi: дельфи
+Groovy: груви
+Clojure: кложур, кложа
+Erlang: эрланг
+F#: эф шарп
+Visual Basic: визуал бейсик
+VBA: вэбэа, ви би эй
+JSON: джейсон, жсон, джсон
+YAML: ямл, ямль
+XML: иксэмэль, икс эм эль
+CSV: цсв, си эс ви
+Markdown: маркдаун
+LaTeX: латех
+
+# ===== IT: фреймворки и библиотеки =====
+React: реакт, риакт
+React Native: реакт нейтив, риакт нейтив
+Vue: вью, вью джей эс
+Angular: ангуляр, ангулар
+Svelte: свелт, свелте
+Next.js: некст джс, некст джей эс, нексджс
+Nuxt: накст, нукст
+Node.js: нода, нод джс, ноджс, нода джс
+NestJS: нест джс, нестжс
+Deno: дено
+Django: джанго, жанго
+Flask: фласк
+FastAPI: фаст апи, фастапи, фаст эйпиай
+Pydantic: пайдантик, пидантик
+SQLAlchemy: эс кью эль алхеми, скуль алхими
+Alembic: алембик
+Jinja: джинджа, жинжа
+HTMX: эйчтиэмикс, хтмх
+Uvicorn: ювикорн, увикорн
+Gunicorn: гуникорн, джиюникорн
+Celery: селери
+Spring: спринг
+Spring Boot: спринг бут, спрингбут
+Hibernate: хибернейт
+Lombok: ломбок
+Quarkus: кваркус
+Laravel: ларавель, ларавел
+Symfony: симфони
+Rails: рейлс, руби он рейлс
+.NET: дотнет, дот нет
+ASP.NET: аспнет, асп нет, эй эс пи нет
+Flutter: флаттер
+Jetpack Compose: джетпак компоуз, компоуз
+SwiftUI: свифт юай
+Ktor: кейтор, ктор
+Retrofit: ретрофит
+OkHttp: окейхттп, ок хттп
+Dagger: даггер
+Hilt: хилт
+RxJava: рикс джава, эрикс джава
+jQuery: джейквери, жквери, джквери
+Bootstrap: бутстрап
+Tailwind: тейлвинд, тейлвинт, тэйлвинд
+Material UI: материал юай
+Ant Design: ант дизайн
+shadcn/ui: шадсиэн, шадсн
+Redux: редакс
+MobX: мобикс, моб икс
+Lodash: лодаш
+Axios: аксиос
+Socket.IO: сокет айо, сокет ай оу
+TypeORM: тайп орм, тайпорм
+Sequelize: сиквелайз
+Webpack: вебпак
+Vite: вайт, вит
+esbuild: есбилд, ес билд
+Babel: бабель, бейбел
+ESLint: эслинт, ес линт
+Prettier: преттиер, притиер, преттиэр
+Jest: джест
+Cypress: сайпресс, сайпрес
+Playwright: плейрайт, плэйрайт
+Selenium: селениум
+pytest: пайтест, пай тест
+JUnit: джуинит, джей юнит, джунит
+Storybook: сторибук
+Qt: кьют, кьюти
+Unity: юнити
+Unreal Engine: анриал энджин, унреал энджин
+Godot: годо, годот
+Three.js: три джс, триджс, три джей эс
+Pandas: пандас
+NumPy: нампай, нумпай
+SciPy: сайпай
+Matplotlib: матплотлиб
+Jupyter: джупитер
+Jupyter Notebook: юпитер ноутбук, джупитер ноутбук
+PyTorch: пайторч, пай торч
+TensorFlow: тензорфлоу, тензор флоу
+Keras: керас
+scikit-learn: сайкит лерн, скикит лерн, сайкитлерн
+OpenCV: опенсиви, опен си ви
+Apache Spark: апач спарк
+Hadoop: хадуп
+Kafka: кафка
+RabbitMQ: рэббит, рэббит эм кью, реббит
+Airflow: эйрфлоу
+gRPC: джи ар пи си, гэрпэцэ
+REST API: рест апи, рест эйпиай
+WebSocket: вебсокет, веб сокет
+OAuth: оаус, оаут, о аус
+JWT: джей дабл ю ти, джейвити
+WordPress: вордпресс, ворд пресс
+Tilda: тильда
+Webflow: вебфлоу
+Shopify: шопифай
+
+# ===== IT: базы данных =====
+PostgreSQL: постгрес, постгрескуэль, постгре эс кью эль
+MySQL: майсиквел, май эс кью эль, майэскьюэль
+MongoDB: монга, монго, монгодб
+SQLite: эскьюлайт, сиквел лайт, скьюлайт
+Redis: рэдис
+ClickHouse: кликхаус, клик хаус
+Cassandra: кассандра
+Oracle: оракл
+MS SQL: эм эс эс кью эль, мс скл
+Elasticsearch: эластиксерч, эластик серч, эластик
+Firebase: файрбейс, файербейс
+Supabase: супабейс, супабэйс
+DynamoDB: динамо дб, динамо ди би
+Snowflake: сноуфлейк
+BigQuery: бигквери, биг квери
+ORM: орм, оэрэм
+
+# ===== IT: DevOps, инфраструктура, ОС =====
+Git: гит
+GitHub: гитхаб, гит хаб
+Bitbucket: битбакет, бит бакет
+Docker: докер
+Docker Compose: докер компоуз, докер композ
+Docker Hub: докер хаб
+Docker Desktop: докер десктоп
+Kubernetes: кубернетес, кубернетис, кубер
+k8s: кейтс, кейэйтс
+Helm: хелм
+Terraform: терраформ
+Ansible: ансибл, энсибл
+Jenkins: дженкинс
+GitLab CI: гитлаб си ай, гитлаб сиай
+GitHub Actions: гитхаб экшенс, гитхаб экшнс
+CI/CD: си ай си ди, сиайсиди, цицд
+Argo CD: арго си ди, арго сиди
+Istio: истио
+Vault: волт
+OpenShift: опеншифт
+Rancher: ранчер
+Minikube: миникуб
+Podman: подман
+Portainer: портейнер
+Nexus: нексус
+Artifactory: артифактори
+SonarQube: сонаркуб, сонар кьюб
+Dependabot: дипендабот
+pre-commit: прекоммит, пре коммит
+Ruff: рафф
+mypy: майпай
+venv: венв, ви энв
+virtualenv: виртуалэнв, виртуал энв
+conda: конда
+PyPI: пай пи ай
+Nginx: нджинкс, энджинкс, нгинкс
+Apache: апач, апачи
+HAProxy: эйч эй прокси
+Caddy: кадди
+Linux: линукс
+Ubuntu: убунту
+Debian: дебиан
+CentOS: центос, сентос
+Arch Linux: арч линукс
+Astra Linux: астра линукс
+Kali Linux: кали линукс
+Windows: виндовс, виндоус
+Windows 11: виндовс одиннадцать
+Windows 10: виндовс десять
+macOS: макос, мак ос
+iOS: айос, ай ос
+Android: андроид
+WSL: дабл ю эс эль, всл
+Hyper-V: хайпер ви
+VMware: вмваре, ви эм вэр
+VirtualBox: виртуалбокс, виртуал бокс
+Proxmox: проксмокс
+BIOS: биос
+Prometheus: прометеус
+Grafana: графана
+Kibana: кибана
+Logstash: логстэш, логсташ
+Sentry: сентри
+Datadog: датадог
+Zabbix: заббикс, забикс
+Vagrant: вагрант
+Postman: постман
+Swagger: сваггер, свагер
+Crashlytics: крашлитикс
+Fastlane: фастлейн
+TestFlight: тестфлайт
+npm: нпм, эн пи эм
+pnpm: пнпм, пи эн пи эм
+yarn: ярн
+pip: пип
+Maven: мейвен, мавен
+Gradle: грейдл, градл
+Homebrew: хоумбрю
+CMake: симейк, си мейк
+SSH: эсэсэйч, ссш, эс эс эйч
+SSL: эсэсэль, ссл
+TLS: тиэлэс, тлс
+HTTP: хттп, аштитипи, эйчтитипи
+HTTPS: хттпс, аштитипиэс
+DNS: днс, ди эн эс
+VPN: впн, ви пи эн
+TCP/IP: ти си пи ай пи
+URL: урл, ю ар эль
+IP: айпи, ай пи
+localhost: локалхост, локал хост
+USB: юэсби, ю эс би, усб
+USB-C: юэсби си, ю эс би си
+Type-C: тайп си, тайпси
+SSD: эсэсди, эс эс ди, ссд
+HDD: эйчдиди, хдд
+WireGuard: вайргард
+OpenVPN: опенвипиэн, опен впн
+Wireshark: вайршарк
+Raspberry Pi: распберри пай, распбери пай
+Arduino: ардуино
+ESP32: эсп тридцать два
+Home Assistant: хоум ассистант
+MQTT: эм кью ти ти
+Zigbee: зигби
+
+# ===== IT: облака =====
+AWS: авс, эй дабл ю эс
+Azure: ажур, азур, эжур
+Google Cloud: гугл клауд
+GCP: джи си пи
+Yandex Cloud: яндекс клауд
+VK Cloud: вк клауд
+Heroku: хероку, героку
+Vercel: версель, вёрсель
+Netlify: нетлифай
+Cloudflare: клаудфлер, клаудфлэр
+DigitalOcean: диджитал оушен
+Selectel: селектел
+Timeweb: таймвеб
+REG.RU: рег ру, регру
+Beget: бегет
+S3: эс три
+EC2: и си ту
+SaaS: саас
+PaaS: паас
+IaaS: иаас
+
+# ===== IT: среды разработки и инструменты =====
+VS Code: вс код, вскод, ви эс код
+Visual Studio: визуал студио
+IntelliJ IDEA: интеллидж идея, интелиджей, интеллиджей
+PyCharm: пайчарм
+WebStorm: вебшторм
+Android Studio: андроид студио
+Xcode: икскод, икс код
+Vim: вим
+Emacs: имакс, емакс
+Sublime Text: саблайм, сублайм, саблайм текст
+Notepad++: нотпад плюс плюс
+Stack Overflow: стек оверфлоу, стековерфлоу
+LeetCode: литкод, лит код
+Overleaf: оверлиф
+Google Play Console: гугл плей консоль
+App Store Connect: апп стор коннект
+RuStore: рустор, ру стор
+AppGallery: аппгэлери, апп галери
+APK: апк, эй пи кей
+SDK: эсдика, эс ди кей, эсдэка
+NDK: эн ди кей, эндикей
+JNI: джей эн ай
+IDE: айдиай, ай ди и
+CLI: си эл ай, сиэлай
+GUI: гуи, джи ю ай
+ProGuard: прогард
+
+# ===== IT: рабочие термины разработки =====
+pull request: пул реквест, пулл реквест, пул риквест
+API: апи, эйпиай, апиай
+QA: кьюэй, кью эй
+DevOps: девопс, дев опс
+SRE: эс ар и
+MLOps: эмэлопс, эм эль опс
+CDN: си ди эн, сидиэн
+UI: юай, ю ай
+UX: юикс, ю икс
+UI/UX: юай юикс, юай юэкс
+async/await: асинк эвейт, асинк авейт
+changelog: ченджлог, чейнджлог
+README: ридми, рид ми
+end-to-end: энд ту энд
+throughput: сруппут, трупут
+SLA: эс эль эй, эсэлэй
+PWA: пи дабл ю эй
+SSR: эс эс ар
+CORS: корс
+CSRF: си эс ар эф
+XSS: икс эс эс
+DDoS: ддос, ди дос
+OWASP: оуасп, овасп
+2FA: два эф эй, ту эф эй
+SSO: эс эс оу
+LDAP: элдап, лдап
+Active Directory: эктив директори, актив директори
+Keycloak: кейклок
+Okta: окта
+SAML: самл
+OpenID: опен айди
+RBAC: эр бак, рбак
+Lighthouse: лайтхаус
+Zeplin: зеплин
+
+# ===== Речь и голосовой ввод =====
+GigaAM: гигаам, гига ам, гига эй эм
+hotword: хотворд, хот ворд
+beam search: бим серч, бимсерч
+RNNT: ар эн эн ти, рннт
+CTC: си ти си, ситиси
+WER: дабл ю и ар
+VAD: ви эй ди
+TTS: ти ти эс, тэтээс
+ASR: эй эс ар, аср
+IME: ай эм и
+Gboard: джиборд, джи борд
+SwiftKey: свифткей, свифт кей
+ONNX: оникс, онникс
+ONNX Runtime: оникс рантайм
+OpenVINO: опенвино, опен вино
+llama.cpp: ллама си пи пи
+GGUF: джи джи ю эф
+Sherpa-ONNX: шерпа оникс
+
+# ===== AI и нейросети =====
+ChatGPT: чат джипити, чатгпт, чат гпт, чат джи пи ти
+GPT: джипити, гпт
+GPT-4: гпт четыре, джипити четыре
+GPT-5: гпт пять, джипити пять
+OpenAI: опенаи, опен эй ай, оупен эй ай
+Claude: клод
+Claude Code: клод код
+Anthropic: антропик
+Gemini: джемини, гемини
+Midjourney: миджорни, мидджорни, мид джорни
+Stable Diffusion: стейбл диффьюжн, стейбл диффузион
+DALL-E: далли, дал и
+Copilot: копайлот, копилот
+GitHub Copilot: гитхаб копайлот
+Perplexity: перплексити
+DeepSeek: дипсик, дип сик
+Llama: ллама
+Mistral: мистраль, мистрал
+Grok: грок
+Qwen: квен
+Ollama: оллама, олама
+LM Studio: эл эм студио
+Sora: сора
+Runway: ранвей, ранвэй
+ElevenLabs: элевен лабс, илевенлабс
+Suno: суно
+Whisper: виспер, уиспер
+GigaChat: гигачат, гига чат
+YandexGPT: яндекс джипити, яндексгпт, яндекс гпт
+Hugging Face: хаггинг фейс, хагинг фейс
+LangChain: лангчейн, ланг чейн, лэнгчейн
+Kaggle: каггл, кагл
+Google Colab: гугл колаб, колаб
+Windsurf: виндсерф, уиндсерф
+Replit: реплит
+Lovable: лавабл
+n8n: эн восемь эн, эйтэн
+Zapier: запиер, зэпиер
+Notion AI: ноушн эй ай
+HeyGen: хейген
+LLM: эл эл эм, элэлэм, ллм
+RAG: рэг, раг
+MCP: эм си пи
+AGI: эй джи ай
+AI: эй ай, эйай
+ML: эм эль, эмэль
+NLP: эн эль пи, энэлпи
+deep learning: дип лернинг, диплернинг
+machine learning: машин лернинг, мэшин лернинг
+
+# ===== Рабочие сервисы и офис =====
+Slack: слак, слэк
+Notion: ноушн, ношн, ноушен
+Miro: миро
+Confluence: конфлюенс, конфлюэнс
+Excel: эксель, ексель
+PowerPoint: пауэрпоинт, павер поинт, пауэр поинт
+Word: ворд
+Outlook: аутлук
+Teams: тимс
+Microsoft Teams: майкрософт тимс
+Trello: трелло, трело
+Asana: асана
+Google Sheets: гугл шитс, гугл шиты
+Google Drive: гугл драйв
+Google Meet: гугл мит
+Google Calendar: гугл календарь
+Gmail: джимейл, гмейл, джимэйл
+Google Forms: гугл формс, гугл форма
+Google Slides: гугл слайдс
+Google Maps: гугл мапс
+Google Play: гугл плей
+Google Chrome: гугл хром
+Google Translate: гугл транслейт
+Google Analytics: гугл аналитикс
+Google Workspace: гугл воркспейс
+Google Photos: гугл фото
+Google: гугл
+Microsoft: майкрософт, микрософт
+Microsoft 365: майкрософт триста шестьдесят пять
+Office 365: офис триста шестьдесят пять
+Microsoft Edge: майкрософт эдж
+Firefox: файрфокс, фаерфокс
+Thunderbird: тандерберд
+OneDrive: уандрайв, ван драйв, вандрайв
+SharePoint: шарепоинт, шейрпоинт
+OneNote: уанноут, ван ноут
+Dropbox: дропбокс
+iCloud: айклауд, ай клауд
+Evernote: эверноут, эвернот
+Obsidian: обсидиан
+Todoist: тудуист
+Basecamp: бейскемп
+ClickUp: кликап, клик ап
+Monday.com: мандей, мондей
+Linear: линеар
+YouTrack: ютрек, ютрэк
+Wrike: райк
+Airtable: эйртейбл
+Calendly: календли
+Loom: лум
+Skype: скайп
+Webex: вебекс
+TeamViewer: тимвьюер, тим вьюер
+AnyDesk: энидеск, эни деск
+DocuSign: докусайн
+Adobe: адоби, адоб
+Adobe Acrobat: адоб акробат
+PDF: пдф, пэдээф, пи ди эф
+Grammarly: грамарли, граммарли
+DeepL: дипл, дип эль
+Typeform: тайпформ
+Mailchimp: мейлчимп
+HubSpot: хабспот
+Salesforce: сейлсфорс
+amoCRM: амо срм, амо црм, амоцрм
+Bitrix24: битрикс двадцать четыре
+Kaiten: кайтен
+Pyrus: пайрус, пирус
+YouGile: югайл, ю гайл
+Toggl: тоггл
+Upwork: апворк
+Fiverr: файвер, файвэр
+LinkedIn: линкедин, линкдин, линкед ин
+Keynote: кейноут
+VLOOKUP: влукап, ви лукап
+FigJam: фигджем, фиг джем
+draw.io: дро ио, дроу ай оу
+Visio: визио
+Six Sigma: сикс сигма
+Mattermost: маттермост, мэттермост
+Rocket.Chat: рокет чат
+Zulip: зулип
+Jitsi: джитси
+Mixpanel: микспанель, микс панел
+AppMetrica: аппметрика
+Power BI: пауэр би ай, павер би ай
+Power Query: пауэр квери
+Metabase: метабейс
+SAP: эс эй пи
+Zendesk: зендеск
+Usedesk: юздеск
+Moodle: мудл
+Coursera: курсера
+Udemy: юдеми, удеми
+Duolingo: дуолинго
+Paint: пейнт
+Total Commander: тотал коммандер
+WinRAR: винрар
+7-Zip: севен зип
+Photoshop: фотошоп
+After Effects: афтер эффектс, афтерэффектс
+Premiere Pro: премьер про
+Lightroom: лайтрум
+InDesign: индизайн
+CorelDRAW: корел дро, корелдро
+Canva: канва
+Framer: фреймер
+AutoCAD: автокад
+Revit: ревит
+ArchiCAD: архикад
+SketchUp: скетчап
+3ds Max: три дэ макс, тридэ макс
+Cinema 4D: синема фор ди
+ZBrush: зибраш, збраш
+SolidWorks: солидворкс
+DaVinci Resolve: давинчи резолв, да винчи резолв
+Final Cut: файнал кат
+Ableton: аблетон, эйблтон
+FL Studio: эф эль студио, фл студио
+Logic Pro: лоджик про
+GarageBand: гараж бэнд, гаражбенд
+Procreate: прокриэйт, прокреат
+GIMP: гимп
+
+# ===== Российские сервисы, бренды и особые написания =====
+Wildberries: вайлдберриз, валдберис, вайлдберис, вайлдберрис
+WB: вэбэ, вэ бэ
+Ozon Bank: озон банк
+Ozon Fresh: озон фреш
+Ozon Travel: озон тревел
+Lamoda: ламода
+VK: вк, вэка, ви кей
+VK Video: вк видео
+VK Музыка: вк музыка
+VK Play: вк плей
+VK Teams: вк тимс
+VK ID: вк айди
+VK Ads: вк адс, вэка адс
+Sber ID: сбер айди
+SberPay: сберпей, сбер пэй
+SberPrime: сберпрайм, сбер прайм
+SberBox: сбербокс, сбер бокс
+Yandex ID: яндекс айди
+Yandex Go: яндекс го
+Yandex 360: яндекс триста шестьдесят
+Yandex Pay: яндекс пэй, яндекс пей
+Т-Банк: тэ банк, т банк, тибанк
+Т2: тэ два
+Yota: йота
+МТС: эмтээс, эм тэ эс
+ВТБ: вэтэбэ, вэ тэ бэ
+РЖД: эржэдэ, эр жэ дэ
+ПСБ: пээсбэ, пэ эс бэ
+РБК: эрбэка, эр бэ ка
+ЦИАН: циан
+СДЭК: сдэк, сдек, эсдэк
+СБП: эсбэпэ, эс бэ пэ
+УТП: утэпэ, у тэ пэ
+2ГИС: два гис, дубль гис, дубльгис
+ЮMoney: юмани, ю мани
+ЮKassa: юкасса, ю касса
+Mir Pay: мир пэй, мир пей
+Raiffeisen: райффайзен, райфайзен
+Mail.ru: мейл ру, мэйл ру, мейлру
+Rutube: рутуб, рутьюб, ру тьюб
+Okko: окко
+ivi: иви
+KION: кион
+Wink: винк
+more.tv: мор тв, мор тиви
+Megogo: мегого
+MyBook: майбук
+Bookmate: букмейт
+X5: икс пять
+ВкусВилл: вкусвилл, вкус вилл, вкусвил
+Leroy Merlin: леруа мерлен, леруа мерлин
+Hoff: хофф
+Befree: бифри
+Gloria Jeans: глория джинс
+Love Republic: лав репаблик
+Rive Gauche: рив гош
+Cofix: кофикс
+Stars Coffee: старс кофе
+Surf Coffee: серф кофе
+Delivery Club: деливери клаб
+Aviasales: авиасейлс, авиасэйлс
+Tutu.ru: туту ру
+S7: эс семь
+Utair: ютэйр, ютейр
+Red Wings: ред вингс
+Azur Air: азур эйр
+BlaBlaCar: блаблакар, бла бла кар
+BelkaCar: белкакар, белка кар
+Whoosh: вуш
+Urent: юрент
+Boxberry: боксберри, бокс берри
+DPD: ди пи ди, дэпэдэ
+DHL: ди эйч эль, дэхаэль
+Skyeng: скайэнг, скай инг, скайенг
+Skillbox: скиллбокс, скилбокс
+GeekBrains: гикбрейнс, гик брейнс
+Stepik: степик
+GetCourse: геткурс, гет курс
+HeadHunter: хедхантер, хэдхантер
+hh.ru: аш аш ру, хэ хэ ру, эйч эйч ру
+SuperJob: суперджоб
+Auto.ru: авто ру
+Domclick: домклик, дом клик
+Profi.ru: профи ру
+YouDo: юду
+Banki.ru: банки ру
+VC.ru: виси ру, вэцэ ру
+Sports.ru: спортс ру
+TenChat: тенчат, тен чат
+Rambler: рамблер
+Yappy: яппи
+AliExpress: алиэкспресс, али экспресс
+Joom: джум
+Shein: шеин, шейн
+Amazon: амазон
+eBay: ибей, ибэй, и бэй
+iHerb: айхерб, ай херб
+Booking.com: букинг, букинг ком
+Airbnb: эйрбиэнби, эйр би эн би, аирбнб
+Uber: убер, юбер
+IKEA: икея, икеа
+Zara: зара
+H&M: эйч энд эм, аш энд эм
+Uniqlo: юникло
+Apple Pay: эпл пэй, эппл пей, эпл пей
+Google Pay: гугл пэй, гугл пей
+Samsung Pay: самсунг пэй, самсунг пей
+PayPal: пейпал, пэйпал
+Mastercard: мастеркард, мастер кард
+UnionPay: юнионпей, юнион пэй
+
+# ===== Мессенджеры, соцсети, медиа =====
+WhatsApp: ватсап, вотсап, вацап
+YouTube: ютуб, ютьюб
+YouTube Shorts: ютуб шортс
+YouTube Music: ютуб мьюзик
+YouTube Premium: ютуб премиум
+Instagram: инстаграм, инстаграмм, инста
+TikTok: тикток, тик ток
+Twitch: твич
+Spotify: спотифай
+Netflix: нетфликс
+Facebook: фейсбук, фэйсбук
+Facebook Ads: фейсбук адс
+Twitter: твиттер, твитер
+Threads: тредс
+Viber: вайбер
+Discord: дискорд
+WeChat: вичат, ви чат
+Snapchat: снэпчат, снапчат
+Pinterest: пинтерест
+Reddit: реддит, редит
+Tumblr: тамблер
+Substack: сабстак
+Patreon: патреон
+Boosty: бусти
+Behance: беханс, бехенс
+Dribbble: дриббл, дрибл
+SoundCloud: саундклауд
+Apple Music: эпл мьюзик, эппл мьюзик
+Deezer: дизер
+Shazam: шазам
+Clubhouse: клабхаус
+Tinder: тиндер
+Badoo: баду
+Bumble: бамбл
+Vimeo: вимео
+Disney+: дисней плюс
+HBO: эйч би оу, хбо
+Amazon Prime: амазон прайм
+IMDb: ай эм ди би, аймдиби
+CapCut: капкат, кап кат
+InShot: иншот
+VSCO: вско, виско
+Snapseed: снапсид
+Picsart: пиксарт
+FaceApp: фейсап
+OBS: оу би эс, обс
+DonationAlerts: донейшн алертс
+ICQ: ай си кью, айсикью
+Bluesky: блюскай
+Mastodon: мастодон
+Linktree: линктри
+Taplink: таплинк
+Steam: стим
+Epic Games: эпик геймс
+Valve: валв, вэлв
+Dota 2: дота два
+Counter-Strike: контр страйк, контрстрайк
+CS2: кс два, кэ эс два
+Minecraft: майнкрафт
+Fortnite: фортнайт
+Roblox: роблокс
+GTA: гэтэа, джи ти эй
+World of Tanks: ворлд оф танкс
+Genshin Impact: геншин, геншин импакт
+
+# ===== Техника: Apple =====
+Apple: эпл, эппл
+iPhone: айфон
+iPhone Pro: айфон про
+iPhone Pro Max: айфон про макс
+iPad: айпад
+iPad Pro: айпад про
+MacBook: макбук
+MacBook Air: макбук эйр
+MacBook Pro: макбук про
+iMac: аймак
+Mac mini: мак мини
+AirPods: аирподс, эйрподс, эйр подс
+AirPods Pro: эйрподс про, аирподс про
+AirPods Max: эйрподс макс
+Apple Watch: эпл вотч, эппл вотч, эпл воч
+Apple TV: эпл тв, эпл тиви
+Apple Pencil: эпл пенсил
+Magic Mouse: мэджик маус
+App Store: апп стор, эп стор, апстор
+iTunes: айтюнс
+FaceTime: фейстайм
+iMessage: аймесседж
+Siri: сири
+AirDrop: эйрдроп, аирдроп
+AirTag: эйртег, эйртэг
+Vision Pro: вижн про
+HomePod: хомпод, хоумпод
+MagSafe: магсейф
+Lightning: лайтнинг
+CarPlay: карплей, кар плей
+
+# ===== Техника: телефоны, компьютеры, гаджеты =====
+Samsung: самсунг
+Samsung Galaxy: самсунг гэлакси, самсунг галакси
+Galaxy Z Fold: гэлакси фолд, галакси фолд
+Galaxy Z Flip: гэлакси флип, галакси флип
+Galaxy Tab: гэлакси таб, галакси таб
+Galaxy Watch: гэлакси вотч, галакси вотч
+Galaxy Buds: гэлакси бадс, галакси бадс
+One UI: уан юай, ван юай
+Xiaomi: сяоми, ксиаоми, шаоми
+Redmi: редми
+Redmi Note: редми ноут
+Mi Band: ми бэнд, ми банд
+POCO: поко
+MIUI: миуай, миюай
+HyperOS: хайпер ос
+Huawei: хуавей, хуавэй
+Huawei Mate: хуавей мейт
+HarmonyOS: хармони ос
+Honor: хонор
+Google Pixel: гугл пиксель
+OnePlus: ванплас, уан плюс, ванплюс
+Nothing Phone: назинг фон
+Realme: реалми, рилми
+Oppo: оппо
+Vivo: виво
+Tecno: текно
+Infinix: инфиникс
+Motorola: моторола
+Nokia: нокиа, нокия
+Sony: сони
+PlayStation: плейстейшн, плэйстейшн, плойка
+PlayStation 5: плейстейшн пять
+PS5: пс пять, пэ эс пять
+Xbox: иксбокс, икс бокс
+Nintendo: нинтендо
+Nintendo Switch: нинтендо свитч
+Steam Deck: стим дек
+Meta Quest: мета квест
+Oculus: окулус
+Logitech: логитек, логитех
+Razer: рейзер
+HyperX: хайпер икс
+Lenovo: леново
+ThinkPad: синкпад, финкпад, тинкпад
+Asus: асус, эйсус
+Acer: асер, эйсер
+Dell: делл, дэлл
+HP: эйч пи, хп, аш пи
+MSI: эм эс ай, мси
+Intel: интел
+AMD: амд, эй эм ди
+Ryzen: райзен
+NVIDIA: нвидиа, энвидиа, нвидия
+GeForce: джифорс, жифорс
+RTX: эр ти икс, ртх
+Radeon: радеон
+Snapdragon: снапдрагон
+Qualcomm: квалком, куалкомм
+MediaTek: медиатек
+Kingston: кингстон
+Western Digital: вестерн диджитал
+Seagate: сигейт
+GoPro: гоупро, гопро
+DJI: ди джи ай, диджиай
+Canon: кэнон
+Nikon: никон
+Fujifilm: фуджифилм, фудзифильм
+Bose: боуз, бозе
+JBL: джибиэль, джи би эль
+Marshall: маршалл
+Sennheiser: сеннхайзер, зеннхайзер
+Beats: битс
+Garmin: гармин
+Fitbit: фитбит
+Dyson: дайсон
+Philips: филипс
+Bosch: бош
+LG: элджи, эл джи
+Haier: хаер, хайер
+Tefal: тефаль
+Kindle: киндл
+PocketBook: покетбук
+Android TV: андроид тв, андроид тиви
+Android Auto: андроид авто
+
+# ===== Авто и мото =====
+Tesla: тесла
+BMW: бмв, бэмвэ, би эм дабл ю, бэха
+BMW X5: бмв икс пять, бэмвэ икс пять
+Mercedes: мерседес, мерс
+Mercedes-Benz: мерседес бенц
+Audi: ауди
+Volkswagen: фольксваген, вольксваген
+Toyota: тойота
+Toyota Camry: тойота камри, камри
+Land Cruiser: ленд крузер, лэнд крузер, крузак
+RAV4: рав четыре
+Lexus: лексус
+Honda: хонда
+Nissan: ниссан
+Mazda: мазда
+Mitsubishi: мицубиси, митсубиши
+Subaru: субару
+Hyundai: хендай, хюндай, хундай
+Hyundai Solaris: хендай солярис, солярис
+Hyundai Creta: хендай крета, крета
+Kia: киа
+Kia Sportage: киа спортейдж, спортейдж
+Skoda: шкода
+Skoda Octavia: шкода октавия
+Renault: рено
+Peugeot: пежо
+Citroen: ситроен
+Volvo: вольво
+Porsche: порше
+Ferrari: феррари
+Lamborghini: ламборгини, ламборджини
+Bentley: бентли
+Rolls-Royce: роллс ройс
+Land Rover: ленд ровер, лэнд ровер
+Range Rover: рейндж ровер
+Ford: форд
+Chevrolet: шевроле
+Cadillac: кадиллак
+Infiniti: инфинити
+Genesis: дженезис
+Opel: опель
+Fiat: фиат
+Suzuki: сузуки
+Haval: хавал, хавейл
+Haval Jolion: хавал джолион, джолион
+Chery: чери
+Chery Tiggo: чери тигго, тигго
+Geely: джили
+Geely Monjaro: джили монжаро, монжаро
+Geely Coolray: джили кулрей, кулрей
+Exeed: эксид
+Omoda: омода
+Changan: чанган
+Jetour: джетур
+LiXiang: лисян, ли сян
+Zeekr: зикр, зикер
+BYD: би вай ди
+Harley-Davidson: харлей дэвидсон, харлей девидсон
+Ducati: дукати
+Yamaha: ямаха
+Kawasaki: кавасаки
+
+# ===== Бренды одежды, еды и товаров =====
+Nike: найк, найки
+Adidas: адидас
+Reebok: рибок
+New Balance: нью бэланс, нью баланс
+Converse: конверс
+Vans: ванс
+The North Face: норс фейс, зе норт фейс
+Columbia: коламбия
+Gucci: гуччи
+Prada: прада
+Louis Vuitton: луи виттон, луи витон
+Chanel: шанель
+Dior: диор
+Balenciaga: баленсиага
+Tommy Hilfiger: томми хилфигер
+Calvin Klein: кельвин кляйн, келвин кляйн
+Lacoste: лакост
+Ray-Ban: рэй бэн, рейбан
+Rolex: ролекс
+Starbucks: старбакс
+KFC: кейэфси, кей эф си, кфс
+Burger King: бургер кинг
+Subway: сабвей
+Coca-Cola: кока кола
+Pepsi: пепси
+Red Bull: ред булл, редбул
+LEGO: лего
+Duty Free: дьюти фри
+Nivea: нивея
+Gillette: жиллетт, джилет
+
+# ===== Бизнес, маркетинг, менеджмент =====
+KPI: кейпиай, кипиай, кпи
+CRM: си ар эм, црм, срм
+ERP: и ар пи, ерп
+MVP: эмвипи, эм ви пи, мвп
+OKR: окр, оу кей ар, океар
+B2B: би ту би, бэтубэ
+B2C: би ту си
+B2G: би ту джи
+P2P: пи ту пи
+ROI: ар оу ай, роай
+ROMI: роми
+SEO: сео, эс и оу
+SMM: эсэмэм, эс эм эм, смм
+HR: эйчар, эйч ар
+HRBP: эйчар би пи
+CEO: си и оу, сиио
+CTO: си ти оу, ситио
+CFO: си эф оу
+CMO: си эм оу
+COO: си оу оу
+CPO: си пи оу
+PM: пи эм, пиэм
+CJM: си джей эм, сиджейэм
+JTBD: джей ти би ди
+USP: ю эс пи
+LTV: эл ти ви, элтиви
+CAC: си эй си
+CPA: си пи эй, сипиэй
+CPC: си пи си, сиписи
+CPM: си пи эм, сипиэм
+CTR: си ти ар, цтр
+CPL: си пи эль
+ARPU: арпу, эй ар пи ю
+ARPPU: арппу
+MAU: эм эй ю
+DAU: ди эй ю
+MRR: эм ар ар
+ARR: эй ар ар
+GMV: джи эм ви
+EBITDA: эбитда, ибитда
+P&L: пи энд эль, пиэнэл
+NPS: эн пи эс, энпиэс
+CSAT: си сат, сисат
+NDA: эн ди эй, эндиэй
+ESG: и эс джи
+IPO: ай пи оу, айпио
+M&A: эм энд эй
+FMCG: эф эм си джи
+HoReCa: хорека
+PPC: пи пи си
+UGC: ю джи си, юджиси
+CTA: си ти эй
+FAQ: эф эй кью
+ASAP: эйсап, асап
+FYI: эф вай ай
+ETA: и ти эй
+POC: пи оу си
+SWOT: свот, свот анализ
+go-to-market: гоу ту маркет
+A/B-тест: аб тест, а б тест, эй би тест
+product-market fit: продакт маркет фит
+C-level: си левел, силевел
+ATS: эй ти эс
+call to action: кол ту экшн
+Google Ads: гугл адс, гугл эдс
+UTM: ю ти эм, утм
+BI: би ай, биай
+ETL: и ти эль, етл
+DWH: ди дабл ю эйч, дэвэаш
+IoT: ай оу ти, айоти
+VR: ви ар, виар
+NFT: эн эф ти, энэфти
+QR-код: кьюар код, кью ар код, куар код
+FOMO: фомо
+L&D: эл энд ди
+CX: си экс
+RACI: раси, рейси
+PMBOK: пимбок
+MBA: эм би эй, эмбиэй
+win-win: вин вин
+work-life balance: ворк лайф баланс
+ad hoc: эд хок, ад хок
+as is: эз из
+TODO: туду, ту ду

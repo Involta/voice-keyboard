@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Шапка мастера (сборка 284): клавиатура из ic_launcher_foreground без подписи «voice», по центру.
+     Окно 72×72 — видимая часть адаптивной иконки (108 без полей по 18), поэтому размер тот же, что у значка. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="38dp" android:height="38dp"
+    android:viewportWidth="72" android:viewportHeight="72">
+    <group android:translateX="-18" android:translateY="-8.5">
+        <path android:strokeColor="#FF000000" android:strokeWidth="4.0" android:fillColor="#00000000"
+            android:strokeLineJoin="round"
+            android:pathData="M38.0,29.0L70.0,29.0A6.0,6.0 0,0 1,76.0,35.0L76.0,54.0A6.0,6.0 0,0 1,70.0,60.0L38.0,60.0A6.0,6.0 0,0 1,32.0,54.0L32.0,35.0A6.0,6.0 0,0 1,38.0,29.0Z"/>
+        <path android:fillColor="#FF000000"
+            android:pathData="M38.00,34.50h6.00v6.00h-6.00zM46.67,34.50h6.00v6.00h-6.00zM55.33,34.50h6.00v6.00h-6.00zM64.00,34.50h6.00v6.00h-6.00zM38.00,43.00h6.00v6.00h-6.00zM46.67,43.00h6.00v6.00h-6.00zM55.33,43.00h6.00v6.00h-6.00zM64.00,43.00h6.00v6.00h-6.00zM46.67,51.50h14.67v3.50h-14.67z"/>
+    </group>
+</vector>

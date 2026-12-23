@@ -1,0 +1,77 @@
+name: macos
+
+on:
+  push:
+    branches:
+      - winport
+      - openfst-1.8.5
+      - fix-win
+
+  pull_request:
+    branches:
+      - winport
+      - openfst-1.8.5
+
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS (${{ matrix.arch }}, ${{ matrix.build_type }}, ${{ matrix.lib_type }})
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {build_type: Release, lib_type: static, arch: x86_64, osx_arch: x86_64}
+          - {build_type: Release, lib_type: shared, arch: x86_64, osx_arch: x86_64}
+          - {build_type: Release, lib_type: static, arch: arm64, osx_arch: arm64}
+          - {build_type: Release, lib_type: shared, arch: arm64, osx_arch: arm64}
+          - {build_type: Release, lib_type: static, arch: universal2, osx_arch: x86_64;arm64}
+          - {build_type: Release, lib_type: shared, arch: universal2, osx_arch: x86_64;arm64}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: macos-${{ matrix.arch }}-${{ matrix.build_type }}-${{ matrix.lib_type }}
+
+      - name: Configure CMake
+        run: |
+          cmake --version
+          clang++ --version
+
+          export CMAKE_CXX_COMPILER_LAUNCHER=ccache
+          export PATH="/usr/lib/ccache:/usr/local/opt/ccache/libexec:$PATH"
+
+          cmake -S. -Bbuild -G Ninja \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DBUILD_SHARED_LIBS=${{ matrix.lib_type == 'shared' && 'ON' || 'OFF' }} \
+            -DBUILD_TESTING=ON \
+            -DCMAKE_OSX_ARCHITECTURES="${{ matrix.osx_arch }}" \
+            -DCMAKE_INSTALL_PREFIX="$PWD/build/install"
+
+      - name: Build openfst for macOS ${{ matrix.arch }}
+        run: |
+          cmake --build build --parallel
+          cmake --build build --target install
+
+      - name: Run tests
+        run: |
+          cd build
+          ctest --output-on-failure
+
+      - name: Verify install
+        run: |
+          ls -lh build/install/bin/fstinfo
+          file build/install/bin/fstinfo
+
+      - name: Show ccache stats
+        run: ccache -s

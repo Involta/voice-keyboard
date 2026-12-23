@@ -1,0 +1,1148 @@
+package com.involta.voice.ime
+
+import android.inputmethodservice.InputMethodService
+import android.os.Build
+import android.os.SystemClock
+import android.text.InputType
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import com.involta.voice.dictation.RuDictationState
+import com.involta.voice.dictation.RuEditorActivity
+import com.involta.voice.settings.userUnlocked
+import com.involta.voice.dictation.RuInsertBridge
+import com.involta.voice.keys.EmojiCatalog
+import com.involta.voice.keys.EmojiGroup
+import com.involta.voice.keys.EnterAction
+import com.involta.voice.keys.EnterKind
+import com.involta.voice.keys.EnterRule
+import com.involta.voice.keys.GridOptions
+import com.involta.voice.keys.Lang
+import com.involta.voice.keys.LangCycle
+import com.involta.voice.keys.LetterCase
+import com.involta.voice.keys.RecentList
+import com.involta.voice.keys.Sheet
+import com.involta.voice.keys.Sheets
+import com.involta.voice.keys.ShiftLatch
+import com.involta.voice.keys.ClipOffer
+import com.involta.voice.keys.SymbolReturn
+import com.involta.voice.keys.Tap
+import com.involta.voice.settings.KeyboardPrefs
+import com.involta.voice.keys.DoubleSpace
+import com.involta.voice.words.AutoCorrection
+import com.involta.voice.words.SentenceStart
+import com.involta.voice.words.SuggestionRow
+import com.involta.voice.words.WordContext
+import java.text.BreakIterator
+
+/**
+ * Клавиатура Involta Voice Keyboard (вид — как у iPhone): буквы, «?123», «#+=», эмодзи по смайлику,
+ * свежий скопированный текст первой подсказкой, глобус и микрофон под клавишами, Enter по полю.
+ */
+class VoiceIme : InputMethodService(), KeySink {
+    private var frame: KeyboardFrame? = null
+    private val latch = ShiftLatch()
+    private var sheet = Sheet.LETTERS
+    private var lang = Lang.RU
+    private var enter = EnterAction(EnterKind.NEW_LINE, 0)
+    private var editor: EditorInfo? = null
+    private lateinit var prefs: KeyboardPrefs
+    private lateinit var clips: ClipBook
+    private lateinit var recents: RecentList
+    @Volatile private var emoji: List<EmojiGroup>? = null
+    /** Подсказки и автокоррекция (словарь — при первом показе клавиатуры). */
+    private lateinit var words: WordHelper
+    /** Слова по умолчанию в начале предложения (база и личный счётчик). */
+    private lateinit var startWords: StartWordStore
+    /** Последняя замена пробелом или знаком: ⌫ сразу после неё стирает разделитель и предлагает вернуть исходное. */
+    private var lastCorrection: AutoCorrection? = null
+    /** Замена, у которой ⌫ стёр разделитель: исходное — слева в подсказках, тап вернёт его. */
+    private var undoOffer: AutoCorrection? = null
+    /** Исходное слово, возвращённое тапом: пробел или знак сразу после него его не заменяют. */
+    private var keepWord: String? = null
+    /** Обучение автозамены на исправлениях пользователя (только русская раскладка). */
+    private val learner = com.involta.voice.words.Learner { LearnedStore.of(this, Lang.RU) }
+
+    /** Событие обучения; выученное сохраняется, если изменилось. */
+    private fun learn(event: com.involta.voice.words.Learner.() -> Unit) {
+        val before = LearnedStore.of(this, Lang.RU)?.changes ?: return
+        learner.event()
+        if (LearnedStore.of(this, Lang.RU)?.changes != before) LearnedStore.save(this, Lang.RU)
+    }
+    /** Знак на листе символов и пробел — назад к буквам. */
+    private val symbolReturn = SymbolReturn()
+
+    /** Настройки поменялись (экран настроек открыт поверх) — перерисовать. */
+    private val prefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        lang = prefs.current
+        frame?.setPalette(palette())
+        render()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = KeyboardPrefs(this)
+        lang = prefs.current
+        prefs.listen(prefsListener)
+        clips = ClipBook(this, { editor?.let { EnterRule.isPassword(it.inputType) } == true }) { refreshWords() }
+        recents = RecentList(32, prefs.recentEmoji)
+        startWords = StartWordStore(this)
+        // Личные слова «Словаря» — только после разблокировки (они в обычной памяти).
+        // Обучение — только русская раскладка (для английской пока не решено).
+        words = WordHelper(this, { userWords() }) { l -> if (l == Lang.RU) LearnedStore.of(this, Lang.RU) else null }
+        words.lang = lang
+        neural = NeuralHelper(this)
+        // Список эмодзи разбирается заранее, в фоне.
+        Thread {
+            val parsed = runCatching {
+                assets.open("emoji-test.txt").bufferedReader().useLines { EmojiCatalog.parse(it) }
+            }.getOrDefault(emptyList())
+            emoji = EmojiPanel.drawable(parsed)
+        }.start()
+        warmUpVoice()
+    }
+
+    /**
+     * Модель GigaAM и hotwords грузятся в фоне при старте клавиатуры, а не по микрофону. Одна
+     * модель на процесс; микрофон, нажатый раньше конца загрузки, ждёт её. Процесс убит по
+     * нехватке памяти — при новом старте клавиатуры загрузка начнётся снова; модель выгружена
+     * или не загрузилась — снова при следующем показе клавиатуры.
+     */
+    private fun warmUpVoice() {
+        // До разблокировки после перезагрузки модель и личные словари недоступны.
+        if (!userUnlocked()) return
+        // Проверка файлов мастера и перенос копии модели из прежних сборок — в фоне, один раз.
+        com.involta.voice.settings.SetupFiles.get(this)
+        if (com.involta.voice.dictation.RuDebugDraft.noVoice(this)) return
+        val loaded = RuDictationState.peek()
+        if (loaded != null) { loaded.engine.preloadInBackground(); return }
+        val app = applicationContext
+        Thread({ RuDictationState.get(app).engine.preloadInBackground() }, "voice-warmup").start()
+    }
+
+    override fun onDestroy() {
+        prefs.unlisten(prefsListener)
+        clips.close()
+        words.close()
+        neural.close()
+        super.onDestroy()
+    }
+
+    private fun palette() = Palette.of(prefs.theme, this)
+
+    /**
+     * Без полноэкранного режима ввода и в альбомной ориентации: над клавиатурой — приложение, как у
+     * iPhone (системный по умолчанию в альбомной закрыл бы его своим полем ввода).
+     */
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
+    override fun onCreateInputView(): View {
+        val pad = KeyPadView(this, this)
+        val toolbar = ToolbarView(this, { pick(it) }, { pasteClip() }, { dir -> if (dir < 0) openDebug() else closeDebug() },
+            onFix = { applyNeuralFix() })
+        val f = KeyboardFrame(this, toolbar, pad)
+        fullWidthWindow()
+        debugView = null
+        f.setPalette(palette())
+        frame = f
+        render()
+        return f
+    }
+
+    /** Режим выреза камеры у окна клавиатуры, какой дала система (портрет — с ним, как до 258). */
+    private var systemCutoutMode: Int? = null
+
+    /**
+     * Альбомная: окно клавиатуры — на всю ширину экрана и под вырезом камеры: без этого система
+     * оставляет сбоку от выреза пустую полосу (на OnePlus — около 5 % ширины). Клавиши — по центру
+     * экрана, без привязки к телефону. Портрет — режим системы: с режимом «под вырезом» отступ
+     * полосы навигации снизу другой, и в 258 клавиатура в портрете съехала на 6 px вниз.
+     */
+    private fun fullWidthWindow() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        val w = window?.window ?: return
+        val default = systemCutoutMode ?: w.attributes.layoutInDisplayCutoutMode.also { systemCutoutMode = it }
+        val dm = resources.displayMetrics
+        val mode = when {
+            !com.involta.voice.keys.LandscapeMetrics.underCutout(dm.widthPixels, dm.heightPixels) -> default
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            else -> WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        if (w.attributes.layoutInDisplayCutoutMode != mode) w.attributes = w.attributes.apply { layoutInDisplayCutoutMode = mode }
+    }
+
+    /** Экранная клавиатура показывается и при подключённой физической (как у большинства клавиатур). */
+    override fun onEvaluateInputViewShown(): Boolean {
+        super.onEvaluateInputViewShown()
+        return true
+    }
+
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        // Текст из окна диктовки вставляется один раз, когда вернулось исходное поле.
+        RuInsertBridge.onStartInput(this, attribute)
+    }
+
+    override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        // Повернули экран: режим выреза — по новой ориентации.
+        fullWidthWindow()
+        super.onStartInputView(info, restarting)
+        editor = info
+        cursor = if (info.initialSelStart >= 0 && info.initialSelStart == info.initialSelEnd) info.initialSelStart else -1
+        if (!restarting) clearNeural()
+        // В поле пароля и до разблокировки телефона после перезагрузки микрофона нет.
+        frame?.pad?.micVisible = !EnterRule.isPassword(info.inputType) && userUnlocked()
+        if (!restarting) warmUpVoice()
+        // Нейросеть — заранее, в фоне, один раз на процесс; не загрузилась — клавиатура без неё.
+        if (!restarting && prefs.suggestions && com.involta.voice.BuildConfig.SAGE) neural.warmUp()
+        enter = EnterRule.of(info.imeOptions, info.inputType)
+        if (!restarting) {
+            // Другое поле: касания и разбор прошлого слова к нему не относятся.
+            touches.reset()
+            lastFinished = null
+            sheet = EnterRule.startSheet(info.inputType)
+            latch.reset()
+            symbolReturn.reset()
+            closePanel()
+        }
+        lang = prefs.current
+        frame?.setPalette(palette())
+        forgetCorrection()
+        keepWord = null
+        words.lang = lang
+        if (prefs.suggestions) words.open()
+        // Личный словарь Android — перечитать в фоне (слова идут в подсказки).
+        if (!restarting && userUnlocked()) RuDictationState.peek()?.let { st -> Thread({ st.refreshSystemWords() }, "user-dict").start() }
+        autoCapital()
+        render()
+    }
+
+    override fun onFinishInput() {
+        unhighlight()
+        super.onFinishInput()
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        latch.reset()
+        closePanel()
+        words.cancel()
+        clearNeural()
+        frame?.suggestions = null
+        frame?.clip = null
+        // Замену последнего слова больше не отменят — в лог; и она подтверждена для обучения.
+        SuggestLogStore.flush(this)
+        learn { end() }
+    }
+
+    override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // Выделили текст — слово не набирается: касаний нет.
+        if (newSelStart != newSelEnd) touches.clear()
+        cursor = if (newSelStart == newSelEnd) newSelStart else -1
+        refreshWords()
+        checkNeural()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // Памяти мало — нейросеть выгружается (загрузится при следующей проверке).
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) { neural.trim(); clearNeural() }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        neural.trim()
+        clearNeural()
+    }
+
+    // ---- нейросеть исправления ошибок (SAGE) ----
+
+    private lateinit var neural: NeuralHelper
+    /** Позиция курсора в поле (без выделения); −1 — неизвестна или выделен текст. */
+    private var cursor = -1
+    /** Исправление на плашке ✦. */
+    private var neuralFix: com.involta.voice.fix.Fix? = null
+
+    private fun userWords(): Collection<String> =
+        if (userUnlocked()) RuDictationState.peek()?.allWords().orEmpty() else emptyList()
+
+    /**
+     * Нейросеть — только в обычном текстовом поле с подсказками и русской раскладкой: не в
+     * паролях, почте, адресной строке и полях без подсказок.
+     */
+    private fun neuralAllowed(): Boolean {
+        // Нейросеть выключена в сборке (voicelab.sage): не грузится и не запускается.
+        if (!com.involta.voice.BuildConfig.SAGE) return false
+        if (editor == null || sheet != Sheet.LETTERS || lang != Lang.RU) return false
+        val f = field()
+        return SuggestionRow.allowed(prefs.suggestions, lang, f) && f.plainText && SuggestionRow.autocorrectAllowed(f)
+    }
+
+    private fun clearNeural() {
+        unhighlight()
+        neural.cancel()
+        neuralFix = null
+        neuralRun = null
+        neuralFixes = emptyList()
+        frame?.fix = null
+    }
+
+    /** Ответ нейросети: что проверялось (позиция в поле) и найденные замены слов. */
+    private var neuralRun: com.involta.voice.fix.FixText.Input? = null
+    private var neuralFixes: List<com.involta.voice.fix.Fix> = emptyList()
+    /** Слово, подсвеченное в поле (composing span); null — подсветки нет. */
+    private var highlight: com.involta.voice.fix.Fix? = null
+
+    /**
+     * После ввода или правки: исправление ✦ — пока его слово стоит в тексте; текущее предложение
+     * до курсора (с набираемым словом) — на проверку (в фоне, с паузой; новый ввод отменяет
+     * устаревший запрос).
+     */
+    private fun checkNeural() {
+        val ic = currentInputConnection
+        if (ic == null || cursor < 0 || !neuralAllowed()) { clearNeural(); return }
+        val before = ic.getTextBeforeCursor(com.involta.voice.fix.FixText.READ, 0) ?: run { clearNeural(); return }
+        val inWord = ic.getTextAfterCursor(1, 0)?.firstOrNull()?.isLetterOrDigit() == true
+        val input = com.involta.voice.fix.FixText.sentence(before, cursor, inWord)
+        // Исправили сами, стёрли или ушли в другое предложение — исправления нет.
+        val keep = neuralFix?.takeIf {
+            input != null && it.start >= input.start && com.involta.voice.fix.FixApply.stillThere(before, cursor, it)
+        }
+        showFix(keep, before)
+        if (input == null) { neural.cancel(); return }
+        neural.check(input) { run -> neuralDone(run) }
+    }
+
+    private fun neuralDone(run: NeuralHelper.Run) {
+        val user = userWords().map { it.lowercase() }.toSet()
+        val fixes = com.involta.voice.fix.WordAlign.fixes(run.input.text, run.output, run.input.start) { it.lowercase() in user }
+        val ic = currentInputConnection ?: return
+        if (cursor < 0 || !neuralAllowed()) return
+        val before = ic.getTextBeforeCursor(com.involta.voice.fix.FixText.READ, 0) ?: return
+        neuralRun = run.input
+        neuralFixes = fixes
+        // Модель подтверждает (или нет): исправление набираемого слова, иначе ближайшее, что ещё в тексте.
+        showFix(com.involta.voice.fix.NeuralPick.shown(neuralFixes, before, cursor), before)
+    }
+
+
+    /** Исправление [fix] — в правую ячейку, его слово — подсветить в поле. */
+    private fun showFix(fix: com.involta.voice.fix.Fix?, before: CharSequence) {
+        // Исходное вернули тапом — его не исправлять; пока предлагается вернуть исходное — ✦ не мешает.
+        val shown = fix?.takeUnless { (it.end == cursor && it.from == keepWord) || undoOffer != null }
+        neuralFix = shown
+        frame?.fix = shown
+        highlightWord(shown, before)
+    }
+
+    /**
+     * Подсветить слово исправления в поле: composing span с полупрозрачным синим фоном (текст
+     * тот же, курсор на месте). Любой ввод клавиатуры сначала снимает подсветку ([unhighlight]),
+     * иначе поле заменило бы подсвеченное слово.
+     */
+    private fun highlightWord(fix: com.involta.voice.fix.Fix?, before: CharSequence) {
+        if (fix == highlight) return
+        val ic = currentInputConnection ?: return
+        val edit = fix?.let { com.involta.voice.fix.FixApply.plan(before, cursor, it) }
+        ic.beginBatchEdit()
+        if (highlight != null) ic.finishComposingText()
+        highlight = null
+        if (fix != null && edit != null) {
+            val styled = android.text.SpannableString(fix.from)
+            styled.setSpan(android.text.style.BackgroundColorSpan(HIGHLIGHT_BG), 0, fix.from.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            ic.setComposingRegion(fix.start, fix.end)
+            ic.setComposingText(styled, 1)
+            ic.setSelection(cursor, cursor)
+            highlight = fix
+        }
+        ic.endBatchEdit()
+    }
+
+    /** Снять подсветку слова (перед любым вводом и правкой). */
+    private fun unhighlight() {
+        if (highlight == null) return
+        highlight = null
+        currentInputConnection?.finishComposingText()
+    }
+
+    /**
+     * Тап по ✦: поставить вариант нейросети для набираемого слова [ctx] и разделитель [separator]
+     * (слово выбрал пользователь — ⌫ стирает как обычно). Пробел ([fresh]) вариант нейросети не
+     * ставит ([com.involta.voice.fix.NeuralUse.onSeparator]): там только автозамена по касаниям.
+     * true — замена сделана.
+     */
+    private fun neuralReplace(ctx: WordContext, wordTouches: List<com.involta.voice.words.Touch?>?, separator: String, fresh: Boolean): Boolean {
+        if (!neuralAllowed() || cursor < 0 || ctx.typed.isEmpty()) return false
+        val ic = currentInputConnection ?: return false
+        if (!ic.getSelectedText(0).isNullOrEmpty()) return false
+        val before = ic.getTextBeforeCursor(com.involta.voice.fix.FixText.READ, 0) ?: return false
+        val fix = if (fresh) com.involta.voice.fix.NeuralUse.onSeparator(neuralRun, neuralFixes, before, cursor)
+            else com.involta.voice.fix.NeuralUse.onTap(neuralFix, before, cursor)
+        if (fix == null || fix.from != ctx.typed) return false
+        unhighlight()
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(fix.from.length, 0)
+        ic.commitText(fix.to + separator, 1)
+        ic.endBatchEdit()
+        lastCorrection = AutoCorrection.undoable(fix.from, fix.to, separator,
+            if (fresh) AutoCorrection.By.SEPARATOR else AutoCorrection.By.TAP)
+        neuralFix = null
+        frame?.fix = null
+        wordFinished(ctx, wordTouches, fix.to, com.involta.voice.words.SuggestLog.How.NEURAL)
+        return true
+    }
+
+    /**
+     * Тап по ✦: набираемое слово — вариант и пробел (⌫ стирает как обычно, без отката); слово
+     * раньше в предложении — заменить именно его (по позиции, если текст там тот же), курсор на месте.
+     */
+    private fun applyNeuralFix() {
+        val fix = neuralFix ?: return
+        val ctx0 = wordBefore()
+        val t0 = touches.forWord(ctx0.typed)
+        if (fix.end == cursor && neuralReplace(ctx0, t0, " ", fresh = false)) {
+            Haptics.tick(this)
+            touches.clear()
+            learnStart()
+            latch.consumed()
+            autoCapital()
+            render()
+            return
+        }
+        val ic = currentInputConnection ?: return
+        unhighlight()
+        val before = ic.getTextBeforeCursor(com.involta.voice.fix.FixText.READ, 0)
+        val edit = if (before == null || cursor < 0) null else com.involta.voice.fix.FixApply.plan(before, cursor, fix)
+        neuralFix = null
+        frame?.fix = null
+        if (edit == null) return
+        Haptics.tick(this)
+        ic.beginBatchEdit()
+        ic.setSelection(edit.start, edit.end)
+        ic.commitText(edit.text, 1)
+        ic.setSelection(edit.cursor, edit.cursor)
+        ic.endBatchEdit()
+        forgetCorrection()
+        touches.clear()
+    }
+
+    // ---- подсказки и автокоррекция ----
+
+    /** Поле для автозамены: подсказки включены, русская или английская раскладка, обычный текст без запрета подсказок (лист — любой). */
+    private fun wordsField(): Boolean {
+        if (!prefs.suggestions || (lang != Lang.RU && lang != Lang.EN) || editor == null) return false
+        return periodAllowed() && SuggestionRow.autocorrectAllowed(field())
+    }
+
+    private fun field(): SuggestionRow.Field {
+        val t = editor?.inputType ?: 0
+        return SuggestionRow.Field(
+            plainText = periodAllowed(),
+            password = EnterRule.isPassword(t),
+            noSuggestions = t and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0,
+            uri = !rawField && t and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
+                t and InputType.TYPE_MASK_VARIATION == InputType.TYPE_TEXT_VARIATION_URI,
+        )
+    }
+
+    /** Слова по умолчанию возможны в этом поле и на этом листе (место в тексте — отдельно). */
+    private fun startActive(): Boolean =
+        sheet == Sheet.LETTERS && editor != null && SuggestionRow.showStart(prefs.suggestions, lang, field(), "")
+
+    /** Клавиши на экране — для списков букв по касаниям (как их раскладывает поле клавиш). */
+    private fun syncKeys() {
+        syncLang()
+        val p = frame?.pad ?: return
+        if (p.width > 0) words.keys = com.involta.voice.words.KeyRects.of(p.width / resources.displayMetrics.density, p.digitsRow, lang, Landscape.shortSideDp(resources))
+    }
+
+    /**
+     * Раскладка сменилась (глобус, настройки): словарь подсказок — её языка (открывается при первой
+     * смене), касания набираемого слова — с другой раскладки, их забыть.
+     */
+    private fun syncLang() {
+        if (words.lang == lang) return
+        touches.reset()
+        words.cancel()
+        words.lang = lang
+        if (prefs.suggestions) words.open()
+    }
+
+    /** Раскладка, на которой набрано слово [typed], — для картинки клавиатуры в логе подсказок. */
+    private fun keyLayout(typed: String): com.involta.voice.words.KeyLayout? {
+        val p = frame?.pad ?: return null
+        if (p.width <= 0) return null
+        return com.involta.voice.words.KeyLayout(lang, sheet, com.involta.voice.words.KeyLayout.caseOf(typed),
+            p.digitsRow, p.width / resources.displayMetrics.density, Landscape.shortSideDp(resources))
+    }
+
+    private fun refreshWords() {
+        syncKeys()
+        refreshRow()
+        refreshDebug()
+    }
+
+    private fun refreshRow() {
+        val bar = frame ?: return
+        val ic = currentInputConnection
+        bar.clip = clipShown()?.let { ClipOffer.preview(it) }
+        if (ic == null || !ic.getSelectedText(0).isNullOrEmpty()) {
+            words.cancel()
+            bar.suggestions = null
+            return
+        }
+        val before = ic.getTextBeforeCursor(64, 0) ?: ""
+        // Слово ещё не начато, курсор в начале предложения — слова по умолчанию (как у iPhone).
+        if (sheet != Sheet.LETTERS || editor == null || !SuggestionRow.allowed(prefs.suggestions, lang, field())) {
+            words.cancel()
+            bar.suggestions = null
+            return
+        }
+        val f = field()
+        // Слово не начато, курсор в начале предложения — слова по умолчанию (как у iPhone).
+        if (SuggestionRow.showStart(prefs.suggestions, lang, f, before)) {
+            words.cancel()
+            bar.suggestions = SuggestionRow.start(startWords.top(lang))
+            return
+        }
+        val ctx = WordContext.of(before)
+        // Адресная строка: слова — только при наборе слова.
+        if (ctx.typed.isEmpty() && !SuggestionRow.wordsBeforeTyping(f)) {
+            words.cancel()
+            bar.suggestions = null
+            return
+        }
+        // ⌫ стёр разделитель после замены: исходное слово — слева в кавычках.
+        undoOffer?.let { c ->
+            if (com.involta.voice.words.CorrectionUndo.offered(c, before)) {
+                words.cancel()
+                bar.suggestions = com.involta.voice.words.CorrectionUndo.row(c)
+                return
+            }
+            undoOffer = null
+        }
+        // Исходное слово вернули тапом — плашки автозамены у него нет.
+        val keep = keepWord
+        words.suggest(ctx, touches.forWord(ctx.typed)) {
+            val s = SuggestionRow.forField(it, f)
+            // Автокоррекция выключена или слово вернули — пробел не заменяет: ни плашки, ни слова на пробеле.
+            bar.suggestions = SuggestionRow.shown(s, ctx.typed, keep, prefs.autocorrect)
+        }
+    }
+
+    /** Свежий скопированный текст — кроме поля пароля и «сырых» полей. */
+    private fun clipShown(): String? {
+        val t = editor?.inputType ?: return null
+        if (EnterRule.isPassword(t) || rawField) return null
+        return clips.current()
+    }
+
+    /** Тап по скопированному тексту: вставить его целиком; больше не предлагать. */
+    private fun pasteClip() {
+        val text = clipShown() ?: return
+        unhighlight()
+        clips.dismiss()
+        touches.clear()
+        forgetCorrection()
+        commit(text)
+        latch.consumed()
+        autoCapital()
+        render()
+    }
+
+    /** Только что введён разделитель: слово, которым начато предложение, — в личный счётчик. */
+    private fun learnStart() {
+        if (!startActive()) return
+        val ic = currentInputConnection ?: return
+        val word = SentenceStart.finishedWord(ic.getTextBeforeCursor(64, 0) ?: return) ?: return
+        startWords.learn(lang, word)
+    }
+
+    /** Тап по подсказке: набранная часть слова заменяется словом и пробелом. */
+    private fun pick(word: String) {
+        unhighlight()
+        undoOffer?.let { c -> if (word == c.original && restoreOriginal(c)) return }
+        val picked = touches.forWord(wordBefore().typed)
+        touches.clear()
+        val ic = currentInputConnection ?: return
+        forgetCorrection()
+        val ctx = WordContext.of(ic.getTextBeforeCursor(64, 0) ?: "")
+        wordFinished(ctx, picked, word, com.involta.voice.words.SuggestLog.How.PICKED)
+        ic.beginBatchEdit()
+        if (ctx.typed.isNotEmpty()) ic.deleteSurroundingText(ctx.typed.length, 0)
+        ic.commitText("$word ", 1)
+        ic.endBatchEdit()
+        learnStart()
+        latch.consumed()
+        autoCapital()
+        render()
+    }
+
+    /**
+     * Пробел или знак [separator] после слова: замена — ровно та, что на плашке (подсказки,
+     * посчитанные с касаниями букв [wordTouches], взятыми до их сброса). Нет плашки — без замены.
+     * true — замена сделана (разделитель уже вставлен).
+     */
+    private fun autocorrect(separator: String, wordTouches: List<com.involta.voice.words.Touch?>?): Boolean {
+        // Знак с «123» и «#+=» исправляет слово так же, как с листа букв.
+        if (!com.involta.voice.words.WordsGate.correction(wordsField(), prefs.autocorrect, sheet)) return false
+        val ic = currentInputConnection ?: return false
+        if (!ic.getSelectedText(0).isNullOrEmpty()) return false
+        unhighlight()
+        syncKeys()
+        val ctx = WordContext.of(ic.getTextBeforeCursor(64, 0) ?: "")
+        val fix = com.involta.voice.words.SeparatorFix.decide(ctx, wordTouches, separator) { c, t -> words.now(c, t) }?.corrected ?: return false
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(ctx.typed.length, 0)
+        ic.commitText(fix + separator, 1)
+        ic.endBatchEdit()
+        lastCorrection = AutoCorrection.undoable(ctx.typed, fix, separator, AutoCorrection.By.SEPARATOR)
+        return true
+    }
+
+    /**
+     * ⌫ сразу после замены пробелом или знаком: стирается только разделитель, курсор — в конце
+     * заменённого слова; исходное — слева в подсказках (как у iPhone).
+     */
+    private fun eraseSeparator(): Boolean {
+        val c = lastCorrection ?: return false
+        lastCorrection = null
+        val ic = currentInputConnection ?: return false
+        val before = ic.getTextBeforeCursor(c.corrected.length + c.separator.length, 0) ?: return false
+        val n = com.involta.voice.words.CorrectionUndo.eraseSeparator(c, before) ?: return false
+        unhighlight()
+        ic.deleteSurroundingText(n, 0)
+        undoOffer = c
+        return true
+    }
+
+    /**
+     * ⌫ сразу после замены пробелом или знаком (портрет): «замена+разделитель» → исходное, курсор в
+     * конце. Как тап по исходному в строке подсказок: слово — «моё» (пробел его не заменит), пара
+     * отменена для обучения, в логе — отмена. true — откат сделан.
+     */
+    private fun eraseCorrection(): Boolean {
+        val c = lastCorrection ?: return false
+        val ic = currentInputConnection ?: return false
+        val before = ic.getTextBeforeCursor(c.corrected.length + c.separator.length, 0) ?: return false
+        val (n, text) = com.involta.voice.words.CorrectionUndo.eraseBack(c, before) ?: return false
+        unhighlight()
+        lastCorrection = null
+        undoOffer = null
+        touches.clear()
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(n, 0)
+        ic.commitText(text, 1)
+        ic.endBatchEdit()
+        keepWord = c.original
+        learn { undone(c.original, c.corrected) }
+        if (explainedSeq == finishedSeq) SuggestLogStore.undone() else revertedSeq = finishedSeq
+        return true
+    }
+
+    /** Тап по исходному слову в подсказках: вернуть его вместо замены, без пробела; в лог — отмена. */
+    private fun restoreOriginal(c: AutoCorrection): Boolean {
+        val ic = currentInputConnection ?: return false
+        val before = ic.getTextBeforeCursor(64, 0) ?: return false
+        if (!com.involta.voice.words.CorrectionUndo.offered(c, before)) return false
+        undoOffer = null
+        touches.clear()
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(com.involta.voice.words.CorrectionUndo.restoreLength(c), 0)
+        ic.commitText(c.original, 1)
+        ic.endBatchEdit()
+        // Выбор пользователя: пробел или знак после него слово не заменяют.
+        keepWord = c.original
+        // Отмена автозамены — эта пара больше не заменяется пробелом.
+        learn { undone(c.original, c.corrected) }
+        if (explainedSeq == finishedSeq) SuggestLogStore.undone() else revertedSeq = finishedSeq
+        autoCapital()
+        render()
+        return true
+    }
+
+    /** Тап по плашке ✦ под клавишами (портрет) — как по ✦ в строке подсказок. */
+    override fun fix() = applyNeuralFix()
+
+    override fun swipe(s: com.involta.voice.keys.Swipe) {
+        when (s) {
+            // Как системный «назад».
+            com.involta.voice.keys.Swipe.DOWN -> requestHideSelf(0)
+            // Окно отладки (в портрете и в альбомной: строки подсказок нет).
+            com.involta.voice.keys.Swipe.LEFT -> openDebug()
+            com.involta.voice.keys.Swipe.NONE -> {}
+        }
+    }
+
+    private fun buzzUndo() = Haptics.tick(this)
+
+    /** Замена больше не отменяется: ⌫ — обычное стирание, исходного в подсказках нет. */
+    private fun forgetCorrection() {
+        lastCorrection = null
+        undoOffer = null
+    }
+
+    /** Ряд цифр над буквами — всегда (настройки больше нет, старое значение не читается). */
+    private fun options() = GridOptions(digitsRow = true)
+
+    private fun render() {
+        refreshWords()
+        val grid = Sheets.build(sheet, lang, options())
+        frame?.pad?.show(grid, if (sheet == Sheet.LETTERS) latch.case else LetterCase.LOWER, enter.kind, lang.short)
+    }
+
+    /** Поле просит заглавную в начале предложения — Shift включается сам. */
+    private fun autoCapital() {
+        if (sheet != Sheet.LETTERS) return
+        val info = editor ?: return
+        val ic = currentInputConnection ?: return
+        latch.suggest(ic.getCursorCapsMode(info.inputType) != 0)
+    }
+
+    private val rawField: Boolean
+        get() = (editor?.inputType ?: 0) and InputType.TYPE_MASK_CLASS == InputType.TYPE_NULL
+
+    // ---- панели ----
+
+    /** Долгое нажатие на глобус и шестерёнка в окне отладки: экран настроек клавиатуры. */
+    private fun openSettings() {
+        closePanel()
+        requestHideSelf(0)
+        startActivity(android.content.Intent(this, com.involta.voice.settings.SettingsActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP))
+    }
+
+    /**
+     * Микрофон: полноэкранное окно диктовки. Если клавиатура открыта в поле самого окна
+     * (правка после «Стоп»), диктовка продолжается в нём же.
+     */
+    private fun openDictation() {
+        unhighlight()
+        closePanel()
+        // До разблокировки после перезагрузки голоса нет (микрофон скрыт).
+        if (!userUnlocked()) return
+        val field = RuInsertBridge.fieldOf(editor ?: currentInputEditorInfo)
+        // Поле окна редактора (по метке, не по пакету) — диктовка продолжается в окне; целью оно не бывает.
+        if (RuEditorActivity.keyboardMic(field)) return
+        RuEditorActivity.open(this, field)
+    }
+
+    private fun panelHeight(): Int {
+        val f = frame ?: return 0
+        return f.pad.heightFor(if (f.width > 0) f.width else resources.displayMetrics.widthPixels)
+    }
+
+    private fun openEmoji() {
+        val f = frame ?: return
+        val groups = emoji ?: return
+        val p = palette()
+        val panel = EmojiPanel(this, p, groups, { recents.list }, lang.lettersLabel,
+            onPick = { e -> commit(e); recents.push(e); prefs.recentEmoji = recents.list },
+            onErase = { erase() },
+            onBack = { closePanel() })
+        f.showPanel(panel, panelHeight())
+    }
+
+    private fun closePanel() {
+        val f = frame ?: return
+        if (!f.panelShown) return
+        f.showPanel(null, 0)
+        render()
+    }
+
+    private fun commit(text: String) {
+        val ic = currentInputConnection ?: return
+        unhighlight()
+        if (rawField) text.forEach { sendKeyChar(it) } else ic.commitText(text, 1)
+    }
+
+    // ---- KeySink ----
+
+    /** Касания букв текущего слова (для опечаток); только в памяти, до конца слова. */
+    private val touches = com.involta.voice.words.WordTouches()
+    private var pendingTouch: com.involta.voice.words.Touch? = null
+
+    override fun keyTouch(dx: Float, dy: Float, hit: com.involta.voice.words.KeyHit?) {
+        pendingTouch = com.involta.voice.words.Touch(dx, dy, hit)
+    }
+
+    override fun type(text: String) {
+        unhighlight()
+        val typed = if (sheet == Sheet.LETTERS) latch.apply(text) else text
+        // Знак после слова — слово закончено (для отладки: разбор до сброса касаний).
+        val ends = typed.length == 1 && !typed[0].isLetterOrDigit() && typed[0] != '-' && typed[0] != '\''
+        val ctx0 = if (ends) wordBefore() else null
+        val t0 = ctx0?.let { touches.forWord(it.typed) }
+        touches.typed(typed, pendingTouch)
+        pendingTouch = null
+        forgetCorrection()
+        val keep = keepWord
+        keepWord = null
+        if (typed.length == 1 && correctsOn(typed[0]) && ctx0?.typed != keep && autocorrect(typed, t0)) {
+            ctx0?.let { wordFinished(it, t0, lastCorrection?.corrected ?: it.typed, com.involta.voice.words.SuggestLog.How.AUTOCORRECT) }
+            learnStart()
+            // Как без замены: знак с листа знаков — затем пробел вернёт к буквам.
+            symbolReturn.typed(sheet)
+            clips.dismiss()
+            latch.consumed()
+            autoCapital()
+            render()
+            return
+        }
+        ctx0?.let { wordFinished(it, t0, it.typed, com.involta.voice.words.SuggestLog.How.TYPED) }
+        commit(typed)
+        if (typed.length == 1 && correctsOn(typed[0])) learnStart()
+        symbolReturn.typed(sheet)
+        // Начали набирать — строка снова для слов.
+        clips.dismiss()
+        latch.consumed()
+        autoCapital()
+        render()
+    }
+
+    /** Провели с «?123» на знак: знак вводится, и сразу назад к [back]. */
+    override fun slideType(text: String, back: Sheet) {
+        unhighlight()
+        val ctx0 = wordBefore()
+        wordFinished(ctx0, touches.forWord(ctx0.typed), ctx0.typed, com.involta.voice.words.SuggestLog.How.TYPED)
+        touches.clear()
+        forgetCorrection()
+        commit(text)
+        symbolReturn.reset()
+        sheet = back
+        if (sheet == Sheet.LETTERS) autoCapital()
+        render()
+    }
+
+    /** Пробел после знака на листе символов — к буквам (как у iPhone); в поле для цифр — нет. */
+    private fun returnAfterSpace() {
+        val numeric = editor?.let { EnterRule.startSheet(it.inputType) != Sheet.LETTERS } ?: false
+        if (symbolReturn.space(sheet, numeric)) sheet = Sheet.LETTERS
+    }
+
+    override fun space() {
+        unhighlight()
+        val ctx0 = wordBefore()
+        val t0 = touches.forWord(ctx0.typed)
+        val keep = keepWord
+        keepWord = null
+        touches.clear()
+        returnAfterSpace()
+        val ic = currentInputConnection
+        // Пробел-пробел — точка: всегда (настройки больше нет).
+        if (ic != null && periodAllowed() &&
+            DoubleSpace.period(ic.getTextBeforeCursor(2, 0) ?: "") && ic.getSelectedText(0).isNullOrEmpty()
+        ) {
+            // Пробел-пробел после слова: «слово. », дальше — с заглавной.
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(1, 0)
+            ic.commitText(". ", 1)
+            ic.endBatchEdit()
+            if (sheet == Sheet.LETTERS) latch.suggest(true)
+            forgetCorrection()
+            render()
+            return
+        }
+        forgetCorrection()
+        // Вариант нейросети пробел не ставит (только по нажатию ✦): NeuralUse.onSeparator — всегда нет.
+        if (ctx0.typed != keep && neuralReplace(ctx0, t0, " ", fresh = true)) {
+            learnStart()
+            autoCapital()
+            render()
+            return
+        }
+        if (ctx0.typed != keep && autocorrect(" ", t0)) {
+            wordFinished(ctx0, t0, lastCorrection?.corrected ?: ctx0.typed, com.involta.voice.words.SuggestLog.How.AUTOCORRECT)
+            learnStart()
+            autoCapital()
+            render()
+            return
+        }
+        wordFinished(ctx0, t0, ctx0.typed, com.involta.voice.words.SuggestLog.How.TYPED)
+        commit(" ")
+        learnStart()
+        autoCapital()
+        render()
+    }
+
+    /** Точка двойным пробелом — в обычных текстовых полях (не пароль, адрес, почта, не «сырое» поле). */
+    private fun periodAllowed(): Boolean {
+        val t = editor?.inputType ?: return false
+        if (rawField || t and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
+        val v = t and InputType.TYPE_MASK_VARIATION
+        return v != InputType.TYPE_TEXT_VARIATION_PASSWORD && v != InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD &&
+            v != InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD && v != InputType.TYPE_TEXT_VARIATION_URI &&
+            v != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS && v != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+    }
+
+    /**
+     * Пробел ведёт курсор: на символ влево или вправо. В обычном поле — по выделению из
+     * InputConnection (на краях текста стоит), в поле без него — стрелками.
+     */
+    override fun moveCursor(delta: Int): Boolean {
+        val ic = currentInputConnection ?: return false
+        unhighlight()
+        val et = if (rawField) null else ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)
+        if (et?.text == null) {
+            sendDownUpKeyEvents(if (delta < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
+            return true
+        }
+        val len = et.startOffset + et.text.length
+        val pos = et.startOffset + et.selectionEnd
+        val target = (pos + delta).coerceIn(0, len)
+        if (target == pos && et.selectionStart == et.selectionEnd) return false
+        ic.setSelection(target, target)
+        return true
+    }
+
+    override fun erase() {
+        unhighlight()
+        touches.erased()
+        val offered = undoOffer != null
+        undoOffer = null
+        // Строки подсказок нет — ⌫ сразу после замены возвращает исходное слово целиком.
+        if (eraseCorrection()) {
+            autoCapital()
+            render()
+            return
+        }
+        if (eraseSeparator()) {
+            autoCapital()
+            render()
+            return
+        }
+        // Стирает заменённое слово (не возвращая исходное) — замена не подтверждена.
+        if (offered) learner.edited()
+        val ic = currentInputConnection ?: return
+        val selected = ic.getSelectedText(0)
+        val before = ic.getTextBeforeCursor(16, 0)
+        when {
+            !selected.isNullOrEmpty() -> ic.commitText("", 1)
+            rawField || before.isNullOrEmpty() -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+            else -> ic.deleteSurroundingText(lastGraphemeLength(before), 0)
+        }
+        autoCapital()
+        render()
+    }
+
+    /** Длина последнего видимого символа (эмодзи из нескольких кодов стирается целиком). */
+    private fun lastGraphemeLength(text: CharSequence): Int {
+        val s = text.toString()
+        val it = BreakIterator.getCharacterInstance()
+        it.setText(s)
+        val end = it.last()
+        val start = it.previous()
+        return if (start == BreakIterator.DONE) s.length else (end - start).coerceAtLeast(1)
+    }
+
+    override fun enter() {
+        unhighlight()
+        val ctx0 = wordBefore()
+        val t0 = touches.forWord(ctx0.typed)
+        val keep = keepWord
+        keepWord = null
+        touches.clear()
+        forgetCorrection()
+        val ic = currentInputConnection
+        val info = editor
+        // Нейросеть по Enter ничего не заменяет (как и по пробелу) — только автозамена словаря.
+        if (ic != null && enter.kind == EnterKind.NEW_LINE && info != null && EnterRule.isMultiLine(info.inputType)) {
+            // ↵↵ после строки — точка в её конце (как двойной пробел): «строка↵» → «строка.↵↵».
+            if (ctx0.typed.isEmpty() && periodAllowed() && ic.getSelectedText(0).isNullOrEmpty() &&
+                com.involta.voice.keys.DoubleEnter.period(ic.getTextBeforeCursor(2, 0) ?: "")
+            ) {
+                ic.beginBatchEdit()
+                ic.deleteSurroundingText(1, 0)
+                ic.commitText(".\n\n", 1)
+                ic.endBatchEdit()
+                learn { end() }
+                autoCapital()
+                render()
+                return
+            }
+            // Перенос строки — как пробел: замена, отмена ⌫ и тапом по исходному, обучение подтверждает следующее.
+            if (ctx0.typed != keep && autocorrect("\n", t0)) {
+                wordFinished(ctx0, t0, lastCorrection?.corrected ?: ctx0.typed, com.involta.voice.words.SuggestLog.How.AUTOCORRECT)
+                learnStart()
+                autoCapital()
+                render()
+                return
+            }
+            wordFinished(ctx0, t0, ctx0.typed, com.involta.voice.words.SuggestLog.How.TYPED, sent = true)
+            learn { end() }
+            ic.commitText("\n", 1)
+            autoCapital()
+            render()
+            return
+        }
+        // Отправка (действие поля или Enter однострочного поля): слово уходит как набрано, без автозамены.
+        wordFinished(ctx0, t0, ctx0.typed, com.involta.voice.words.SuggestLog.How.TYPED, sent = true)
+        // Ввод или отправка — последняя автозамена подтверждена.
+        learn { end() }
+        if (ic == null) return
+        if (enter.kind == EnterKind.NEW_LINE) {
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+            autoCapital()
+            render()
+        } else {
+            ic.performEditorAction(enter.actionId)
+        }
+    }
+
+    override fun shift() {
+        latch.tap(SystemClock.uptimeMillis())
+        render()
+    }
+
+    override fun page(tap: Tap.Page) {
+        sheet = tap.to
+        symbolReturn.reset()
+        if (sheet == Sheet.LETTERS) autoCapital()
+        render()
+    }
+
+    override fun globe() {
+        lang = LangCycle.next(lang, prefs.languages)
+        prefs.current = lang
+        // С листа символов — на буквы нового языка; в цифровом поле лист прежний.
+        val start = editor?.let { EnterRule.startSheet(it.inputType) } ?: Sheet.LETTERS
+        val to = LangCycle.sheetAfterGlobe(sheet, start)
+        if (to != sheet) {
+            sheet = to
+            symbolReturn.reset()
+            autoCapital()
+        }
+        render()
+    }
+
+    override fun globeHold() = openSettings()
+
+    override fun emoji() = openEmoji()
+
+    override fun mic() = openDictation()
+
+    // ---- отладка подсказок ----
+
+    private var debugView: DebugPanelView? = null
+    /** Последнее законченное слово и что вставлено: разбор — пока курсор сразу после него. */
+    private var lastFinished: Pair<com.involta.voice.words.Explanation, String>? = null
+    /** Номера законченных слов: разбор считается в фоне, а автозамену могут отменить раньше. */
+    private var finishedSeq = 0
+    /** Номер запроса разбора для окна: показывается только последний. */
+    private var debugSeq = 0
+    private var explainedSeq = 0
+    private var revertedSeq = -1
+
+    private fun wordBefore(): WordContext =
+        WordContext.of(currentInputConnection?.getTextBeforeCursor(64, 0) ?: "")
+
+    /** Свайп влево по строке подсказок — окно отладки (всегда, без настройки). */
+    private fun openDebug() {
+        val f = frame ?: return
+        if (debugView != null) return
+        val v = DebugPanelView(this, onClose = { closeDebug() }, onSettings = { openSettings() })
+        f.showDebug(v)
+        debugView = v
+        refreshDebug()
+    }
+
+    private fun closeDebug() {
+        if (debugView == null) return
+        frame?.showDebug(null)
+        debugView = null
+        frame?.pad?.debugTouches = emptyList()
+    }
+
+    private fun showExplanation(x: com.involta.voice.words.Explanation?, note: String?) {
+        val v = debugView ?: return
+        v.noAutocorrect = when {
+            !prefs.autocorrect -> "автозамена выключена в настройках"
+            !SuggestionRow.autocorrectAllowed(field()) -> SuggestionRow.noAutocorrectReason(field())
+            else -> null
+        }
+        v.note = note
+        v.explanation = x
+        frame?.pad?.debugTouches = com.involta.voice.words.DebugWord.dots(x)
+    }
+
+    /** Окно открыто: разбор набираемого слова, а если слово не начато — последнего набранного. */
+    private fun refreshDebug() {
+        val v = debugView ?: return
+        if (editor == null || field().password) {
+            showExplanation(null, "Поле пароля: касания не показываются.")
+            return
+        }
+        val before = currentInputConnection?.getTextBeforeCursor(64, 0) ?: ""
+        val ctx = WordContext.of(before)
+        val noWords = noWordsReason()
+        if (noWords != null) {
+            // Английская раскладка, поле без подсказок: словаря нет, а таблица касаний — есть.
+            if (ctx.typed.isEmpty()) {
+                val last = lastFinished?.takeIf { com.involta.voice.words.DebugWord.lastVisible(before, it.second) }
+                showExplanation(last?.first, if (last != null) "Последнее набранное слово." else "Подсказок здесь нет: $noWords.")
+            } else showExplanation(com.involta.voice.words.Explanation.touchesOnly(ctx.typed, touches.forWord(ctx.typed), "подсказок нет: $noWords"), null)
+            return
+        }
+        if (ctx.typed.isEmpty()) {
+            // Стёрли слово целиком или ушли от него — пусто (без точек).
+            val last = lastFinished?.takeIf { com.involta.voice.words.DebugWord.lastVisible(before, it.second) }
+            showExplanation(last?.first, if (last != null) "Последнее набранное слово." else "Слово не начато.")
+            return
+        }
+        // Пока считалось, слово могли стереть или уйти курсором — устаревший разбор не показывать.
+        val seq = ++debugSeq
+        words.explain(ctx, touches.forWord(ctx.typed)) { x ->
+            if (debugView === v && seq == debugSeq) showExplanation(x, if (x == null) "Словарь ещё открывается." else null)
+        }
+    }
+
+    /**
+     * Слово [ctx] перед курсором закончено (вставлено [inserted]): его разбор — в окно и в лог
+     * (всегда). Не в полях пароля, адреса, почты и без подсказок.
+     */
+    /** Почему здесь нет словаря подсказок (а окно отладки показывает только касания); null — словарь есть. */
+    private fun noWordsReason(): String? = when {
+        !SuggestionRow.allowed(prefs.suggestions, lang, field()) -> if (prefs.suggestions) "пароль, почта или адрес без подсказок" else "подсказки выключены"
+        else -> null
+    }
+
+    private fun wordFinished(ctx: WordContext, wordTouches: List<com.involta.voice.words.Touch?>?, inserted: String, how: com.involta.voice.words.SuggestLog.How, sent: Boolean = false) {
+        if (ctx.typed.isEmpty() || editor == null || field().password) return
+        // Обучение: пароли, адреса, почта, поля без подсказок, не русская раскладка — нет (Learned.allowed).
+        val f = field()
+        val l = lang
+        learn { finished(ctx.typed, inserted, how, l, f) }
+        noWordsReason()?.let { why ->
+            // Без словаря: в окне отладки — касания законченного слова, в лог не пишется.
+            lastFinished = com.involta.voice.words.Explanation.touchesOnly(ctx.typed, wordTouches, "подсказок нет: $why") to inserted
+            refreshDebug()
+            return
+        }
+        if (!com.involta.voice.words.SuggestLog.allowed(lang, field())) return
+        val seq = ++finishedSeq
+        val noAuto = !SuggestionRow.autocorrectAllowed(field())
+        val layout = keyLayout(ctx.typed)
+        words.explain(ctx, wordTouches) { found ->
+            // Адресная строка: решение в логе — как на деле, без автозамены.
+            val x = if (found == null || !noAuto) found else com.involta.voice.words.SuggestionRow.withoutAutocorrect(found, "адресная строка — автозамены нет")
+            explainedSeq = seq
+            if (x == null) return@explain
+            // Отправил вводом слово не из словаря, и автозамена его бы не тронула — слабый сигнал «моё».
+            if (sent && how == com.involta.voice.words.SuggestLog.How.TYPED && x.typedFreq == null && x.decision.autocorrect == null &&
+                x.candidates.none { it.source == com.involta.voice.words.Explanation.Source.USER && it.word.equals(ctx.typed, ignoreCase = true) })
+                learn { sent(ctx.typed, l, f) }
+            lastFinished = x to inserted
+            SuggestLogStore.finish(this, com.involta.voice.words.SuggestLog.Entry(x, inserted, how, undone = revertedSeq == seq, time = System.currentTimeMillis(), layout = layout))
+            refreshDebug()
+        }
+    }
+
+    private companion object {
+        /** Знаки, перед которыми исправляется опечатка (как перед пробелом). */
+        fun correctsOn(c: Char) = com.involta.voice.words.HelpText.correctsOn(c)
+        /** Подсветка слова, которое исправит нейросеть: синий #3D8BF5 с прозрачностью 30 % — читается в светлой и тёмной теме. */
+        const val HIGHLIGHT_BG = 0x4D3D8BF5
+    }
+}

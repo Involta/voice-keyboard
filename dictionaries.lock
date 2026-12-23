@@ -1,0 +1,11 @@
+# Словари вне репозитория: sha256, путь от каталога словарей, имя в assets/dict/.
+# Источник и лицензия — README каталога словарей (Leipzig Corpora Collection, CC BY 4.0: русский и
+# английский main_en_us__experimental из codeberg.org/Helium314/aosp-dictionaries, v5 — без 59 строчных
+# двухбуквенных пар, 187 строчных «мусорных» и 20 написаний с заглавной, tools/dict/main_en_us-v2…v5-removed.txt;
+# словарь форм OpenCorpora, CC BY-SA). Из .whl берутся только файлы данных — в папку assets/dict/<имя>/.
+c23e946539581c34b151cde96847f23716fb9cf9306aa67a05faa58a4a11c6c2 aosp/main_ru-v24.dict main_ru.dict
+718bac64c73c10c16073a199402657283d9b64c04188b694f6d3e9b0d85440f4 pymorphy3/pymorphy3_dicts_ru-2.4.417150.4580142-py2.py3-none-any.whl morph
+c8eea028d77ba807192651b06467d96a3b92c194a6054c664b36079a5f0a78db aosp-en/main_en_us-v5.dict main_en_us.dict
+# Build download source (build.sh): GitHub release with every file of this lock as an asset named
+# by the file name. ASSETS_URL overrides this line; tools/make-release-assets.sh prepares the files.
+assets_url = https://github.com/Involta/voice-keyboard/releases/download/v1.0

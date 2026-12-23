@@ -1,0 +1,23 @@
+# Модель для gigaam-stream: GigaAM-v4 RNNT e2e, потоковая (кусок 640 мс), ONNX-экспорт ai-babai.
+# Лицензия модели — MIT (GigaAM, Salute Developers). Веса в git не кладутся.
+#
+# Источник (HuggingFace, зафиксированная ревизия):
+#   https://huggingface.co/ai-babai/gigaam-v4-onnx/tree/<revision>/<path>
+# Сборка (build.sh) берёт файлы только из релиза GitHub (assets_url ниже), не с HuggingFace.
+revision = 00936113c4ccdb679da0212ebdef8e52b73aac48
+path = rnnt-streaming-640ms
+
+# sha256                                                           байт       файл
+c0eb2185b884ceaef5f0ab79d01f6032591577f1aabbf04b85e7e157436ed69c  241144602  v4_rnnt_640ms_stream_step.int8.onnx
+ace0f495c4f57cf8c09e1c961e7b811693b26066627bd7e2dddb46548fe2a570  3228803    v4_rnnt_640ms_stream_frontend.onnx
+9d670e5d65660991c9b4bc634ebbbb1833b7ae2e591bcdf02b64087742fc9012  4599971    v4_rnnt_640ms_e2e_decoder.onnx
+2562c6928dddd340910e8fec75094417d7cbadea7dcea7d4df99892397a19cff  2712939    v4_rnnt_640ms_e2e_joint.onnx
+4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38b3fbc9275e923  9982       tokens.e2e.txt
+f547bcb38e071694ef1ddb25d9d40c86b4ab88cd0b16ab9fd52f27dd52c48e39  14686      v4_rnnt_640ms_e2e_tokenizer.model
+
+# bpe.vocab (словарь для hotwords) не входит в экспорт ai-babai: он собран из
+# v4_rnnt_640ms_e2e_tokenizer.model (был в репозитории gigaam-stream-android, model/bpe.vocab).
+c36a18d3e9553e0e0632b58b883c4021ee8afbdf43d55e79f11bc787f456e016  13039      bpe.vocab
+# Build download source (build.sh): GitHub release with every file of this lock as an asset named
+# by the file name. ASSETS_URL overrides this line; tools/make-release-assets.sh prepares the files.
+assets_url = https://github.com/Involta/voice-keyboard/releases/download/v1.0

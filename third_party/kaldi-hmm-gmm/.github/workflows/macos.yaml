@@ -1,0 +1,110 @@
+name: macos
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - '.github/workflows/macos.yaml'
+      - '.github/scripts/run-test.sh'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'kaldi-hmm-gmm/csrc/*'
+  pull_request:
+    branches:
+      - master
+    paths:
+      - '.github/workflows/macos.yaml'
+      - '.github/scripts/run-test.sh'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'kaldi-hmm-gmm/csrc/*'
+
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # CPython 3.8/3.9 have no macOS arm64 builds; run them on the
+          # Intel runner rather than under Rosetta on an arm64 one.
+          - os: macos-15-intel
+            python-version: "3.8"
+          - os: macos-15-intel
+            python-version: "3.9"
+          - os: macos-latest
+            python-version: "3.10"
+          - os: macos-latest
+            python-version: "3.11"
+          - os: macos-latest
+            python-version: "3.12"
+          - os: macos-latest
+            python-version: "3.13"
+          - os: macos-latest
+            python-version: "3.14"
+          - os: macos-latest
+            python-version: "3.15"
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ matrix.os }}-${{ matrix.python-version }}
+
+      - name: Display Python version
+        run: python -c "import sys; print(sys.version)"
+
+      - name: Install dependencies (macos)
+        shell: bash
+        run: |
+          brew install graphviz
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          python3 -m pip install -U pip graphviz
+
+          python3 -m pip install -r requirements.txt
+
+
+      - name: Configure CMake
+        shell: bash
+        run: |
+          mkdir build
+          cd build
+          cmake -D CMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DPYTHON_EXECUTABLE=$(command -v python3 || command -v python) ..
+
+      - name: Build
+        run: |
+          cd build
+          make -j2
+
+          ls -lh lib
+
+      - name: Test
+        run: |
+          cd build
+          ctest --output-on-failure

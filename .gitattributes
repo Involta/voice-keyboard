@@ -1,0 +1,6 @@
+# third_party/ must stay byte-identical to the authors' archives (tools/check-third-party.py):
+# no line-ending conversion there.
+third_party/** -text
+# Shell scripts run on Linux.
+*.sh text eol=lf
+gradlew text eol=lf
