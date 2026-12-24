@@ -198,7 +198,7 @@ class TypingTest {
         for ((typed, want) in listOf("коне1" to "конец", "лиц2" to "лицу", "хоч3" to "хочу", "мор4" to "море",
                 "оди5" to "один", "дру6" to "друг", "с3оль3о" to "сколько"))
             assertEquals(typed, want, s.suggest(typed, null).autocorrect)
-        for (w in listOf("мп3", "т2", "covid19", "2025г", "10й"))
+        for (w in listOf("мп3", "covid19", "2025г", "10й"))
             assertEquals(w, null, s.suggest(w, null).autocorrect)
     }
 }

@@ -4,3 +4,5 @@ third_party/** -text
 # Shell scripts run on Linux.
 *.sh text eol=lf
 gradlew text eol=lf
+# Словарь терминов: sha256 в dictionaries.lock считается от файла с LF.
+tools/dict/terms_dictionary-*.txt text eol=lf

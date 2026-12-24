@@ -38,7 +38,7 @@ class ExplanationTest {
         assertEquals(Explanation.Source.CORRECTION, best.source)
         assertEquals("ь→т (конец −${Suggester.LAST_NEIGHBOUR})", best.edits)
         // Итог = частота − правка + связь + бонус, и цена правки — та, что нашёл словарь.
-        assertEquals(-best.cost + Suggester.weighted(best.freq) + best.link + best.bonus, best.total)
+        assertEquals(-best.cost + Suggester.weighted(best.freq) + best.bonus, best.total)
         assertEquals(81, best.freq)
         val dist = dict.near("привеь", Suggester.NEAR_DP, model = TouchKeys("привеь")).first { it.word == "привет" }.distance
         assertEquals(dist, Edits.describe("привеь", "привет").cost)
@@ -51,7 +51,7 @@ class ExplanationTest {
     fun everyCandidateTotalAddsUp() {
         val s = Suggester(dict) { listOf("кнопочка") }
         for (w in listOf("кноп", "кнпока", "кот", "привеь")) for (c in s.explain(w, null).candidates)
-            assertEquals("$w → ${c.word}", -c.cost + Suggester.weighted(c.freq) + c.link + c.bonus, c.total)
+            assertEquals("$w → ${c.word}", -c.cost + Suggester.weighted(c.freq) + c.bonus, c.total)
     }
 
     @Test

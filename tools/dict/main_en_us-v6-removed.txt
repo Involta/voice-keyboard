@@ -1,0 +1,21 @@
+# main_en_us v6 (version 23, build 321), from v5: 17 joined words that are two words typed
+# without a space ("highschool" — "high school", "sofar" — "so far"); they blocked splitting
+# such typing at the space. 18 entries: "truelove" in both spellings; "Leapyear" and "Tellus" as in the dictionary.
+highschool
+coffeeshop
+coffeeshops
+phonecalls
+longterm
+upsidedown
+truckdriver
+truckdrivers
+folksongs
+braincells
+doorhandles
+Leapyear
+Truelove
+truelove
+carbomb
+Tellus
+sofar
+doit

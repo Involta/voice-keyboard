@@ -7,10 +7,10 @@ import org.junit.Test
 class VariantEngineTest {
 
     private fun engine(store: CorrectionStore = MemoryCorrectionStore()) =
-        VariantEngine(TermDictionary.default(), PersonalCorrections(store))
+        VariantEngine(repoTerms(), PersonalCorrections(store))
 
     @Test fun hotwordsFromTermsFile() {
-        val hotwords = TermDictionary.default().hotwords
+        val hotwords = repoTerms().hotwords
         assertEquals(
             listOf("Zoom", "Figma", "Telegram", "Ozon", "М.Видео", "merge request", "staging",
                 "GitLab", "Jira", "dashboard", "Google Docs"),

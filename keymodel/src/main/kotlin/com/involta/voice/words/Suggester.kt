@@ -25,8 +25,8 @@ data class Suggestions(val left: String?, val middle: String?, val right: String
  * ([userWords] — «Словарь», они не исправляются и подсказываются первыми).
  *
  * Главное — касания: каждое касание даёт список букв с ценой в dp ([TouchKeys]), слова
- * собираются из этих списков обходом словаря; частота и связь с предыдущим словом только
- * уточняют выбор среди близких по касаниям. [keys] — клавиши на экране. [learned] — выученное
+ * собираются из этих списков обходом словаря; частота только уточняет выбор среди близких по
+ * касаниям. Связи с предыдущим словом в итоге нет (сборки 314–315). [keys] — клавиши на экране. [learned] — выученное
  * по исправлениям пользователя: бонус парам, запреты замен, «мои» слова (как личные).
  * [lang] — язык словаря: в английском ещё регистр по словарю и сокращения ([EnglishRules]).
  */
@@ -35,6 +35,8 @@ class Suggester(
     private val keys: () -> KeyRects = { KeyRects.PHONE },
     private val learned: () -> Learned? = { null },
     private val lang: Lang = Lang.RU,
+    /** Деление слитных слов ([RuSplit], [EnSplit]); false — только для сравнения в тестах. */
+    internal val splitting: Boolean = true,
     private val userWords: () -> Collection<String> = { emptyList() },
 ) {
 
@@ -61,20 +63,27 @@ class Suggester(
         val model = TouchKeys(typed, touches, keys())
         // Пороги касаний клавиатуры: портрет или альбом ([TouchTuning]).
         val t = model.tuning
+        // Короткое слово с цифрой — меняется только цифра: русское «5у», «5ет», «н5» ([ShortDigit]),
+        // английское «5o», «5he», «no5» ([EnShortDigit]).
+        // Две цифры в коротком слове — так же («4о7да» → «когда», «h9us3» → «house»; сборка 318).
+        val shortDigit = lang == Lang.RU && (ShortDigit.applies(typed) || ShortDigit.appliesTwo(typed)) ||
+            lang == Lang.EN && (EnShortDigit.applies(typed) || EnShortDigit.appliesTwo(typed))
         // Цифра в слове («прив4т», «4акой», «коне1», «с3оль3о») — возможный промах по букве под ней: исправляется.
-        if (!typed.all { it.isLetter() || it == '-' || it == '\'' } && !DigitTypo.fixable(typed)) {
+        if (!typed.all { it.isLetter() || it == '-' || it == '\'' } && !DigitTypo.fixable(typed) && !shortDigit) {
             return Suggestions.None to if (explain) Explanation(typed, letters(typed, touches, model), emptyList(), null,
-                Explanation.Decision(null, listOf(Explanation.Check(false, "в слове не только буквы — подсказок нет")), "только подсказки"), Suggestions.None) else null
+                Explanation.Decision(null, listOf(Explanation.Check(false, "в слове не только буквы — подсказок нет")), "только подсказки",
+                    listOf(Explanation.Check(false, if (typed.any { it.isDigit() }) "цифры подряд или их много: это число, не опечатка"
+                        else "в слове не только буквы: не исправляется"))), Suggestions.None) else null
         }
         // Кириллица в английской раскладке — не английское слово (смешанный ввод).
         if (lang == Lang.EN && EnglishRules.foreign(typed)) {
             return Suggestions.None to if (explain) Explanation(typed, letters(typed, touches, model), emptyList(), null,
-                Explanation.Decision(null, listOf(Explanation.Check(false, "кириллица в английской раскладке — подсказок нет")), "только подсказки"), Suggestions.None) else null
+                Explanation.Decision(null, listOf(Explanation.Check(false, "кириллица в английской раскладке — подсказок нет")), "только подсказки",
+                    listOf(Explanation.Check(false, "русские буквы в английской раскладке: не исправляется"))), Suggestions.None) else null
         }
         val taught = learned()
         val own = taught?.ownWords().orEmpty()
         val user = userWords() + own
-        val nextWords = if (previous.isNullOrEmpty()) emptySet() else dict.next(previous).map { it.lowercase() }.toSet()
         val scored = HashMap<String, Int>()
         val details = if (explain) HashMap<String, Explanation.Candidate>() else null
         fun offer(word: String, score: Int, detail: () -> Explanation.Candidate) {
@@ -86,10 +95,9 @@ class Suggester(
                 scored[word] = score; details?.put(word, detail())
             }
         }
-        fun link(w: String) = if (w.lowercase() in nextWords) LINK else 0
         // Выученная пара «набранное → слово» — бонус к итогу (виден в столбце бонуса).
         fun learnt(w: String) = taught?.bonus(typed, w) ?: 0
-        fun total(cost: Int, freq: Int, w: String, bonus: Int = 0) = -cost + weighted(freq) + link(w) + bonus + learnt(w)
+        fun total(cost: Int, freq: Int, w: String, bonus: Int = 0) = -cost + weighted(freq) + bonus + learnt(w)
         val typedCost = model.typedCost
         // Личные слова, начинающиеся так же, — выше словарных. В английской раскладке дополнение
         // личного слова — как частое слово ([USER_PREFIX_EN]), не выше всех: «im» — «I'm», а не «IMDb».
@@ -97,13 +105,13 @@ class Suggester(
             val cost = typedCost + t.completeDp * (w.length - typed.length)
             val bonus = if (lang == Lang.EN && !w.equals(typed, ignoreCase = true)) USER_PREFIX_EN else USER_BONUS
             offer(w, total(cost, 0, w, bonus)) {
-                Explanation.Candidate(w, Explanation.Source.USER, if (w in own) "выучено" else "ваше слово", cost, 0, link(w), bonus + learnt(w), total(cost, 0, w, bonus))
+                Explanation.Candidate(w, Explanation.Source.USER, if (w in own) "выучено" else "ваше слово", cost, 0, bonus + learnt(w), total(cost, 0, w, bonus))
             }
         }
         val exact = dict.find(typed)
         // Набранное слово из словаря — всегда среди кандидатов (у дополнений его может не быть).
         if (exact != null) offer(exact.word, total(typedCost, exact.freq, exact.word)) {
-            Explanation.Candidate(exact.word, Explanation.Source.COMPLETION, "набрано", typedCost, exact.freq, link(exact.word), learnt(exact.word), total(typedCost, exact.freq, exact.word))
+            Explanation.Candidate(exact.word, Explanation.Source.COMPLETION, "набрано", typedCost, exact.freq, learnt(exact.word), total(typedCost, exact.freq, exact.word))
         }
         val isUser = user.any { it.equals(typed, ignoreCase = true) }
         // Начало личного слова — не опечатка. В английской раскладке — только если набранного нет в
@@ -114,13 +122,24 @@ class Suggester(
             val cost = typedCost + t.completeDp * (e.word.length - typed.length)
             offer(e.word, total(cost, e.freq, e.word)) {
                 Explanation.Candidate(e.word, Explanation.Source.COMPLETION,
-                    if (same) "набрано" else "+" + e.word.substring(typed.length).lowercase(), cost, e.freq, link(e.word), learnt(e.word), total(cost, e.freq, e.word))
+                    if (same) "набрано" else "+" + e.word.substring(typed.length).lowercase(), cost, e.freq, learnt(e.word), total(cost, e.freq, e.word))
             }
         }
         // Слова из списков касаний (и правок) — кандидаты на исправление.
         var near: List<WordDict.Correction> = emptyList()
         fun score(c: WordDict.Correction) = total(c.distance, c.freq, c.word)
-        val searched = typed.length >= 2 && !isUser
+        val searched = typed.length >= 2 && !isUser && !shortDigit
+        // Короткое слово с цифрой: кандидаты — только замена цифры на букву под ней.
+        val digitAll = when {
+            !shortDigit || isUser -> emptyList()
+            lang == Lang.EN -> listOfNotNull(EnShortDigit.option(typed, model, dict::spellings)).map { ShortDigit.Option(it.word, it.cost, it.freq, it.label) }
+            else -> ShortDigit.options(typed, model, dict::spellings)
+        }
+        val digitOptions = digitAll.filter { taught?.forbidden(typed, it.word) != true }
+        val digitFix = ShortDigit.best(digitOptions)?.let { WordDict.Correction(it.word, it.freq, it.cost) }
+        for (o in digitOptions) offer(o.word, total(o.cost, o.freq, o.word)) {
+            Explanation.Candidate(o.word, Explanation.Source.CORRECTION, o.label, o.cost, o.freq, learnt(o.word), total(o.cost, o.freq, o.word))
+        }
         if (searched) {
             near = dict.near(typed, t.nearDp, limit = NEAR_LIMIT, model = model)
                 .filter { !it.word.equals(typed, ignoreCase = true) }
@@ -128,7 +147,7 @@ class Suggester(
             for (c in near) offer(c.word, score(c)) {
                 Explanation.Candidate(c.word, Explanation.Source.CORRECTION,
                     Edits.describe(typed, c.word, model).label + if (lastNeighbour(typed, c.word, model)) " (конец −${t.lastNeighbour})" else "",
-                    c.distance, c.freq, link(c.word), learnt(c.word), score(c))
+                    c.distance, c.freq, learnt(c.word), score(c))
             }
         }
         // Запрещённые пользователем замены (отменил автозамену) пробел не делает — только подсказки.
@@ -154,6 +173,7 @@ class Suggester(
         // Слово переписки, которого нет в английском словаре («lol»), — как своё: не исправляется.
         val slang = lang == Lang.EN && EnglishRules.slang(typed)
         val correction = when {
+            shortDigit -> if (isUser || userPrefix || exact != null) null else digitFix
             isUser || userPrefix || !plain || !searched || slang -> null
             exact == null -> unknownFix
             // Имя, фамилия, топоним («не слово» словаря) — не исправляются никогда.
@@ -167,8 +187,8 @@ class Suggester(
         // «дом твой» 15 dp). Слово делится у буквы, нажатой рядом с пробелом.
         val spaceAllowed = exact == null && !isUser && !userPrefix && !slang && plain && searched && typed.all { it.isLetter() }
         fun known(w: String) = dict.find(w) != null || user.any { it.equals(w, ignoreCase = true) }
-        val spaceFound = if (!spaceAllowed) null else SpaceFix.find(typed, model, ::known)
-            ?.takeIf { taught?.forbidden(typed, it.text) != true }
+        val spaceRaw = if (!spaceAllowed) null else SpaceFix.find(typed, model, ::known)
+        val spaceFound = spaceRaw?.takeIf { taught?.forbidden(typed, it.text) != true }
         val space = spaceFound?.takeIf { f -> correction == null || f.cost < correction.distance }
         // Двухбуквенное слово не из словаря: замена на частое слово только у края клавиши ([RuTwoLetter]).
         val ruAllowed = lang == Lang.RU && (exact == null || RuTwoLetter.abbreviation(typed, exact)) && !isUser && !userPrefix && RuTwoLetter.applies(typed)
@@ -178,11 +198,11 @@ class Suggester(
         // Английская раскладка: регистр по словарю («i» → «I») и сокращения без апострофа («dont» → «don't»).
         // Начало личного слова им не мешает («im» — начало «IME», всё равно «I'm»).
         val en = lang == Lang.EN && !isUser
-        val caseFix = if (!en || exact == null) null else EnglishRules.caseFix(typed, dict.spellings(typed))
-            ?.takeIf { taught?.forbidden(typed, it) != true }
+        val caseRaw = if (!en || exact == null) null else EnglishRules.caseFix(typed, dict.spellings(typed))
+        val caseFix = caseRaw?.takeIf { taught?.forbidden(typed, it) != true }
         val contractions = if (!en) emptyList() else EnglishRules.contractions(typed, dict::find)
-        val contraction = EnglishRules.contractionFix(typed, exact != null, contractions)
-            ?.takeIf { taught?.forbidden(typed, it) != true }
+        val contractionRaw = EnglishRules.contractionFix(typed, exact != null, contractions)
+        val contraction = contractionRaw?.takeIf { taught?.forbidden(typed, it) != true }
         // Английское двухбуквенное ([EnTwoLetter]): сокращения с апострофом главнее («im» → «I'm»);
         // пара, которая в словаре только заглавными («OS», «NY»), набранная строчными, — опечатка.
         // Касание у края главнее регистра по словарю: «ti» у края «i» к «o» — «to», из середины — «Ti».
@@ -205,8 +225,53 @@ class Suggester(
             ?.takeIf { h -> contraction == null && withHints.take(2).none { it.equals(h, ignoreCase = true) } }
         val ranked = if (hint == null) withHints
             else withHints.filter { !it.equals(hint, ignoreCase = true) }.let { r -> r.take(1) + hint + r.drop(1) }
-        val auto = enFix ?: caseFix ?: contraction ?: space?.text ?: correction?.let { matchCase(it.word, typed) } ?: two?.let { matchCase(it, typed) }
-        val bySpace = caseFix == null && contraction == null && space != null
+        val autoOld = enFix ?: caseFix ?: contraction ?: space?.text ?: correction?.let { matchCase(it.word, typed) } ?: two?.let { matchCase(it, typed) }
+        // Клавиша соседнего ряда (сборка 319): только когда остальные правила замену не дали.
+        val rowAllowed = autoOld == null && exact == null && !isUser && !userPrefix && !slang && !shortDigit
+        val row: RowDecision? = when {
+            !rowAllowed -> null
+            lang == Lang.RU -> RuRowFix.decide(typed, touches, keys(), dict::spellings)?.let { RowDecision(it.word, it.text, it.short, it.kind.name, it.words, it.freq) }
+            lang == Lang.EN -> EnRowFix.decide(typed, touches, keys(), dict::spellings)?.let { RowDecision(it.word, it.text, it.short, it.kind.name, it.words, it.freq) }
+            else -> null
+        }
+        val rowWord = row?.word?.takeIf { taught?.forbidden(typed, it) != true }
+        val autoKeep = autoOld ?: rowWord?.let { matchCase(it, typed) }
+        // Слитно набранные слова (сборка 321): «приветкак» → «привет как» по пробелу.
+        val splitName = exact != null && when (lang) {
+            Lang.RU -> RuSplit.nameSplits(typed, previous)
+            Lang.EN -> EnSplit.nameSplits(typed, previous)
+            else -> false
+        }
+        val splitAllowed = splitting && !isUser && !userPrefix && !slang && plain && (exact == null || splitName)
+        val split: SplitDecision? = if (!splitAllowed) null else when (lang) {
+            Lang.RU -> (if (splitName) RuSplit.nameSplit(typed) else RuSplit.decide(typed, dict::spellings, dict::next))?.let {
+                SplitDecision(it.text, it.first, it.second, it.freqFirst, it.freqSecond, it.one, it.why,
+                    it.text != null && (it.one || RuSplit.strong(it.first, it.freqFirst) && RuSplit.strong(it.second, it.freqSecond)), RuSplit.TYPO_FREQ, RuSplit.LESS, it.link, RuSplit.RIVAL_RARE)
+            }
+            Lang.EN -> (if (splitName) EnSplit.nameSplit(typed) else EnSplit.decide(typed, dict::spellings, dict::next))?.let {
+                SplitDecision(it.text, it.first, it.second, it.freqFirst, it.freqSecond, it.one, it.why,
+                    it.text != null && (it.one || EnSplit.strong(it.first, it.freqFirst) && EnSplit.strong(it.second, it.freqSecond)), EnSplit.TYPO_FREQ, EnSplit.LESS, it.link, EnSplit.RIVAL_RARE)
+            }
+            else -> null
+        }
+        val splitText = split?.text?.takeIf { taught?.forbidden(typed, it) != true }
+        // Замена одним словом, с которой деление спорит: прежнее правило или опечатка частого слова (одна ошибка).
+        val oneWord: Pair<String, Int>? = when {
+            correction != null && autoOld != null && autoOld == matchCase(correction.word, typed) -> correction.word to correction.freq
+            autoOld == null && rowWord != null -> rowWord to (row?.freq ?: 0)
+            // Опечатка частого слова на одну ошибку (как у прежнего правила); имя с заглавной для строчного набранного — не соперник.
+            else -> allowedNear.filter { it.distance <= autoMax && it.freq >= (split?.typoFreq ?: 0) && !it.word.contains(' ') &&
+                    !(it.word[0].isUpperCase() && typed[0].isLowerCase()) }
+                .maxByOrNull { it.freq }?.let { it.word to it.freq }
+        }
+        // Буква вместо пробела, регистр, сокращение, двухбуквенное — прежние правила, деление их не трогает.
+        val otherRule = space != null || caseFix != null || contraction != null || two != null
+        // Одно слово — те же части через дефис («потому-что», «high-school»): делить.
+        val hyphen = split != null && oneWord != null && oneWord.first.equals("${split.a}-${split.b}", ignoreCase = true)
+        val splitWins = splitText != null && !otherRule && split != null && (split.one || oneWord == null || hyphen ||
+            split.strong && oneWord.second < minOf(split.freqA, split.freqB) - split.less && (split.link || oneWord.second < split.rivalRare))
+        val auto = if (splitWins) splitText else autoKeep
+        val bySpace = splitWins || caseFix == null && contraction == null && space != null
         val result = if (auto != null) {
             val rest = ranked.filter { !it.equals(auto, ignoreCase = true) && !it.equals(typed, ignoreCase = true) }
             Suggestions(typed, auto, rest.firstOrNull(), auto, bySpace = bySpace)
@@ -216,8 +281,14 @@ class Suggester(
         // ---- разбор для отладки ----
         val ordered = order.take(Explanation.MAX_CANDIDATES).map { details.getValue(it.key).let { c -> c.copy(word = matchCase(c.word, typed)) } }
         // Деление пробелом — первой строкой: место деления и цена касания до пробела.
-        val candidates = space?.let { f -> listOf(Explanation.Candidate(f.text, Explanation.Source.CORRECTION, f.label, f.cost, 0, 0, 0, -f.cost)) + ordered }
+        val candidates0 = space?.let { f -> listOf(Explanation.Candidate(f.text, Explanation.Source.CORRECTION, f.label, f.cost, 0, 0, -f.cost)) + ordered }
             ?.take(Explanation.MAX_CANDIDATES) ?: ordered
+        // Деление слитных слов — первой строкой: частота — у более редкой части.
+        val candidates = if (splitText == null || split == null) candidates0 else {
+            val f = if (split.one) split.freqB else minOf(split.freqA, split.freqB)
+            (listOf(Explanation.Candidate(splitText, Explanation.Source.CORRECTION, "деление", 0, f, 0, weighted(f))) + candidates0)
+                .take(Explanation.MAX_CANDIDATES)
+        }
         val checks = ArrayList<Explanation.Check>()
         val lower = typed.lowercase()
         checks.add(when {
@@ -231,6 +302,7 @@ class Suggester(
         })
         val letterCount = typed.count { it.isLetter() }
         checks.add(when {
+            shortDigit -> Explanation.Check(true, "короткое слово с цифрой: меняется только цифра на букву под ней", "цифра → буква")
             letterCount < 3 -> Explanation.Check(false, "букв $letterCount < 3", "3+ буквы")
             !plain -> Explanation.Check(false, "аббревиатура (все буквы заглавные)", "аббревиатура")
             else -> Explanation.Check(true, "букв $letterCount ≥ 3, не аббревиатура", "3+ буквы")
@@ -239,6 +311,30 @@ class Suggester(
         if (slang) rule = "слово переписки (lol, omg…) — не трогать"
         else if (isUser || (userPrefix && twoResult == null)) rule = "слово из вашего словаря — не трогать"
         else if (exact != null && exact.notAWord) rule = "имя или название из словаря — не трогать"
+        else if (shortDigit) {
+            val twoDigits = typed.count { it.isDigit() } == 2
+            val pair = typed.filter { it.isDigit() }.map { d ->
+                if (lang == Lang.EN) EnShortDigit.BELOW[d]?.toString().orEmpty() else ShortDigit.BELOW[d].orEmpty().toList().joinToString("/")
+            }.joinToString(" и ")
+            val need = when {
+                twoDigits && lang == Lang.EN -> "слово с част ≥ ${EnShortDigit.MIN_FREQ}"
+                twoDigits -> "обычного слова (част ≥ ${ShortDigit.MIN_FREQ_THREE})"
+                lang == Lang.EN -> "слово из частых двухбуквенных или с част ≥ ${EnShortDigit.MIN_FREQ}"
+                else -> "обычного слова (част ≥ ${ShortDigit.MIN_FREQ}, из трёх букв ≥ ${ShortDigit.MIN_FREQ_THREE})"
+            }
+            when {
+                exact != null -> checks.add(Explanation.Check(false, "«$lower» есть в словаре как набрано — не трогать", "в словаре"))
+                digitOptions.isEmpty() -> checks.add(Explanation.Check(false,
+                    "под ${if (twoDigits) "цифрами" else "цифрой"} $pair: $need не получается", "нет слова"))
+                else -> checks.add(Explanation.Check(true, "«${correction?.word}»: касание ${correction?.distance} dp" +
+                    if (digitOptions.size > 1) ", из нескольких — ближе по касанию, при разнице ≤ ${ShortDigit.TIE_DP} dp — частее" else "", "буква под цифрой"))
+            }
+            rule = when {
+                auto == null -> "только подсказки"
+                twoDigits -> "две цифры вместо букв в коротком слове: только буквы под цифрами ($pair)"
+                else -> "цифра вместо буквы в коротком слове: только буква под цифрой ($pair)"
+            }
+        }
         else if (!searched) { rule = "только подсказки"; checks.add(Explanation.Check(false, "исправления не ищутся (меньше 2 букв)", "исправления не ищутся")) }
         else if (twoResult != null) {
             val forbidden = twoResult.word != null && two == null
@@ -261,8 +357,14 @@ class Suggester(
                 }
             }
             if (spaceAllowed) SpaceFix.check(typed, model, spaceFound, correction?.let { matchCase(it.word, typed) to it.distance })?.let { checks.add(it) }
+            row?.let { r ->
+                val forbidden = r.word != null && rowWord == null
+                checks.add(if (forbidden) Explanation.Check(false, "соседний ряд: «${r.word}» — замена отменена вами раньше", "соседний ряд: отменено")
+                    else Explanation.Check(r.word != null, r.text, r.short))
+            }
             rule = when {
                 space != null -> "буква вместо пробела: ${space.label}, ${space.cost} ≤ ${t.spaceMax} dp до пробела, обе части в словаре"
+                autoOld == null && rowWord != null -> "клавиша соседнего ряда: одна буква, вариант единственный, част ≥ ${RuRowFix.MIN_FREQ}"
                 auto != null -> "нет в словаре, касания ≤ $autoMax dp, итог ≥ $scoreMin"
                 else -> "только подсказки"
             }
@@ -325,8 +427,200 @@ class Suggester(
             contraction != null -> "сокращение без апострофа: «$contraction»"
             else -> rule
         }
-        val explanation = Explanation(typed, letters(typed, touches, model), candidates, exact?.freq, Explanation.Decision(auto, checks, finalRule), result, tuning = t.name)
+        // ---- окно отладки: условия простыми словами (сборка 320) — по тем же переменным, что и замена ----
+        val why = ArrayList<Explanation.Check>()
+        fun ok(s: String) { why.add(Explanation.Check(true, s)) }
+        fun no(s: String) { why.add(Explanation.Check(false, s)) }
+        val letterN = typed.count { it.isLetter() }
+        fun notInDict() = ok("слова «$lower» нет в словарях")
+        fun lettersOk() = ok("букв $letterN, нужно от 3")
+        fun undone(w: String) = no("замену на «${matchCase(w, typed)}» вы отменяли: не трогать")
+        fun learnedLine(w: String) {
+            val p = taught?.pair(lower, w.lowercase()) ?: return
+            val b = Learned.bonusFor(p.count)
+            if (!p.forbidden && b > 0) ok("выучено: вы принимали замену ${p.count} ${times(p.count)} (+$b)")
+        }
+        fun twoLine(r: TwoLetter) = r.text
+        val digits = typed.count { it.isDigit() }
+        val digitPair = typed.filter { it.isDigit() }.toList().joinToString(", ") { d ->
+            "$d (${if (lang == Lang.EN) EnShortDigit.BELOW[d]?.toString().orEmpty() else ShortDigit.BELOW[d].orEmpty().toList().joinToString("/")})"
+        }
+        val digitNeed = when {
+            lang == Lang.EN && digits == 1 -> "частое двухбуквенное или част от ${EnShortDigit.MIN_FREQ}"
+            lang == Lang.EN -> "част от ${EnShortDigit.MIN_FREQ}"
+            digits == 2 -> "част от ${ShortDigit.MIN_FREQ_THREE}"
+            else -> "част от ${ShortDigit.MIN_FREQ}, из трёх букв от ${ShortDigit.MIN_FREQ_THREE}"
+        }
+        val digitRule = if (digits == 2) "две цифры" else "цифра"
+        val rowLetters = "букв $letterN, нужно от ${RuRowFix.MIN_LEN} до ${RuRowFix.MAX_LEN}"
+        fun rowNo(r: RowDecision) {
+            when {
+                r.word != null && rowWord == null -> { ok("соседний ряд: $rowLetters"); undone(r.word) }
+                r.kind == "NONE" -> no("соседний ряд: одной заменой на клавишу ряда выше или ниже слова нет")
+                r.kind == "MANY" -> no("соседний ряд: вариантов несколько (${r.words.joinToString(", ")}) — не трогать")
+                r.kind == "RIVAL" -> no("соседний ряд: есть похожее слово через клавишу своего ряда (${r.words.joinToString(", ")})")
+                r.kind == "RARE" -> no("соседний ряд: «${r.words.firstOrNull()}» редкое: част ${r.freq ?: "—"}, нужно от ${RuRowFix.MIN_FREQ}")
+            }
+        }
+        fun splitWhy() {
+            val s = split ?: return
+            if (exact == null) notInDict()
+            ok(s.why)
+            if (oneWord != null && !s.one) ok(when {
+                hyphen -> "одним словом — те же части через дефис: «${matchCase(oneWord.first, typed)}»"
+                s.link -> "одним словом реже: «${matchCase(oneWord.first, typed)}» част ${oneWord.second}, а части очень частые " +
+                    "(меньшая ${minOf(s.freqA, s.freqB)} − ${s.less}) и идут друг за другом"
+                else -> "одним словом редкое: «${matchCase(oneWord.first, typed)}» част ${oneWord.second} < ${s.rivalRare}, а части очень частые"
+            })
+            ok("по пробелу: «$splitText»")
+        }
+        fun splitNo() {
+            val s = split ?: return
+            when {
+                s.text == null -> no(s.why)
+                splitText == null -> undone(s.text)
+                oneWord != null -> no("деление «${s.text}»: похоже на опечатку «${matchCase(oneWord.first, typed)}» (част ${oneWord.second})")
+            }
+        }
+        if (auto != null) {
+            when {
+                splitWins -> splitWhy()
+                enFix != null -> {
+                    if (exact != null) ok("«${exact.word}» в словаре только заглавными, а набрано строчными") else notInDict()
+                    twoResult?.let { ok(twoLine(it)) }
+                }
+                caseFix != null -> {
+                    ok("«$caseFix» в словаре пишется с заглавной")
+                    ok("строчное «$lower» редкое: до ${EnglishRules.CASE_LOW_MAX}, разница от ${EnglishRules.CASE_MORE}")
+                }
+                contraction != null -> { notInDict(); ok("есть «$contraction»: не хватает апострофа") }
+                space != null -> {
+                    notInDict()
+                    ok("буква вместо пробела: касание ${space.cost} dp от пробела, можно до ${t.spaceMax}")
+                    ok("обе части есть в словаре: «${space.text}»")
+                    correction?.let { ok("одним словом дороже: «${matchCase(it.word, typed)}» ${it.distance} dp") }
+                }
+                correction != null && shortDigit -> {
+                    notInDict()
+                    ok(if (digits == 2) "две цифры в коротком слове: меняются только цифры" else "цифра в коротком слове: меняется только она")
+                    ok("$digitRule: под $digitPair — «${matchCase(correction.word, typed)}», част ${correction.freq}, нужно $digitNeed")
+                    if (digitOptions.size > 1) ok("$digitRule: из ${digitOptions.size} слов — ближе по касанию (${correction.distance} dp)")
+                    learnedLine(correction.word)
+                }
+                correction != null && exact == null -> {
+                    notInDict(); lettersOk()
+                    ok("касания: ${correction.distance} dp, можно до $autoMax")
+                    ok("итог ${score(correction)}, нужно от $scoreMin")
+                    learnedLine(correction.word)
+                    val top = allowedNear.filter { it.distance <= autoMax }.maxWithOrNull(better)
+                    if (top != null && unknownBest != null && top.word != unknownBest.word && correction.word == unknownBest.word)
+                        ok("редкое «${matchCase(top.word, typed)}» уступило частому: по касаниям почти так же")
+                    if (lastNeighbour(typed, correction.word, model)) ok("последняя буква — соседняя клавиша: −${t.lastNeighbour} dp")
+                }
+                correction != null && exact != null && knownFix != null -> {
+                    if (plain) lettersOk()
+                    ok("«$lower» есть в словаре, част ${exact.freq}")
+                    ok("«${matchCase(correction.word, typed)}» не дальше по касаниям: ${correction.distance} dp, у набранного $typedCost")
+                    ok("«${matchCase(correction.word, typed)}» намного чаще: +${correction.freq - exact.freq}, нужно от $MUCH_MORE")
+                    learnedLine(correction.word)
+                }
+                correction != null && exact != null -> {
+                    lettersOk()
+                    ok("«$lower» есть в словаре, но редкое: част ${exact.freq}, редкие до $RARE_FREQ")
+                    ok("касания: ${correction.distance} dp, можно до $autoMax")
+                    ok("«${matchCase(correction.word, typed)}» чаще на +${correction.freq - exact.freq}, нужно от $RARE_MORE")
+                    ok("итог ${score(correction)}, нужно от $scoreMin")
+                    learnedLine(correction.word)
+                }
+                two != null && twoResult != null -> {
+                    if (exact != null) ok("«${exact.word}» в словаре только заглавными, а набрано строчными") else notInDict()
+                    ok(twoLine(twoResult))
+                }
+                rowWord != null && row != null -> {
+                    notInDict()
+                    ok("обычная замена не подошла: похожее слово далеко или итог мал")
+                    ok("соседний ряд: $rowLetters")
+                    ok("соседний ряд: одна буква — клавиша ряда выше или ниже, «$lower» → «$rowWord»")
+                    ok("соседний ряд: вариант один, похожих слов в своём ряду нет")
+                    ok("соседний ряд: част ${row.freq}, нужно от ${RuRowFix.MIN_FREQ}")
+                }
+            }
+        } else when {
+            isUser -> no("«$lower» есть в «Словаре»: не трогать")
+            userPrefix && twoResult == null -> no("«$lower» — начало слова из «Словаря»: не трогать")
+            slang -> no("«$lower» — слово переписки: не трогать")
+            exact != null && exact.notAWord -> no("«$lower» — имя или название: не исправляется")
+            caseRaw != null && caseFix == null -> { ok("«$caseRaw» в словаре пишется с заглавной"); undone(caseRaw) }
+            contractionRaw != null && contraction == null -> { notInDict(); undone(contractionRaw) }
+            shortDigit -> when {
+                exact != null -> no("«$lower» есть в словаре: это не опечатка")
+                else -> {
+                    notInDict()
+                    ok(if (digits == 2) "две цифры в коротком слове: меняются только цифры" else "цифра в коротком слове: меняется только она")
+                    if (digitAll.isNotEmpty()) undone(ShortDigit.best(digitAll)!!.word)
+                    else no("$digitRule: под $digitPair нет слова, нужно $digitNeed")
+                }
+            }
+            !searched -> no("букв $letterN: исправления не ищутся")
+            twoResult != null -> {
+                if (exact != null) ok("«${exact.word}» в словаре только заглавными, а набрано строчными") else notInDict()
+                if (twoResult.word != null) undone(twoResult.word) else no(twoLine(twoResult))
+            }
+            exact == null -> {
+                notInDict()
+                if (!plain) no(if (letterN < 3) "букв $letterN, нужно от 3" else "все буквы заглавные: это сокращение")
+                else {
+                    lettersOk()
+                    val inReach = near.filter { it.distance <= autoMax }
+                    val raw = pick(inReach, better, typed, t.edit)?.takeIf { score(it) >= scoreMin }
+                    val best = unknownBest ?: near.minByOrNull { it.distance }
+                    when {
+                        raw != null && taught?.forbidden(typed, raw.word) == true && unknownFix == null -> undone(raw.word)
+                        best == null -> no("похожих слов нет: ничего ближе ${t.nearDp} dp")
+                        best.distance > autoMax -> no("ближайшее слово далеко: ${best.distance} dp, можно до $autoMax")
+                        else -> { ok("касания: ${best.distance} dp, можно до $autoMax"); no("итог ${score(best)}, нужно от $scoreMin") }
+                    }
+                    if (spaceRaw != null && spaceFound == null) undone(spaceRaw.text)
+                    row?.let { rowNo(it) }
+                    splitNo()
+                }
+            }
+            else -> {
+                if (plain) lettersOk()
+                val knownRaw = near.filter { it.distance <= typedCost && it.freq - exact.freq >= MUCH_MORE }.maxWithOrNull(better)
+                if (rare && knownRaw == null) {
+                    ok("«$lower» есть в словаре, но редкое: част ${exact.freq}, редкие до $RARE_FREQ")
+                    val inReach = near.filter { it.distance <= autoMax }
+                    val raw = pick(inReach.filter { it.freq - exact.freq >= RARE_MORE }, better, typed, t.edit)?.takeIf { score(it) >= scoreMin }
+                    val b = rareBest ?: inReach.filter { taught?.forbidden(typed, it.word) != true }.maxWithOrNull(better)
+                    val nb = near.minByOrNull { it.distance }
+                    when {
+                        raw != null && taught?.forbidden(typed, raw.word) == true -> undone(raw.word)
+                        b == null && nb == null -> no("похожих слов нет: ничего ближе ${t.nearDp} dp")
+                        b == null -> no("ближайшее слово далеко: ${nb!!.distance} dp, можно до $autoMax")
+                        b.freq - exact.freq < RARE_MORE -> {
+                            ok("касания: ${b.distance} dp, можно до $autoMax")
+                            no("«${matchCase(b.word, typed)}» чаще только на +${b.freq - exact.freq}, нужно от $RARE_MORE")
+                        }
+                        else -> {
+                            ok("касания: ${b.distance} dp, можно до $autoMax")
+                            ok("«${matchCase(b.word, typed)}» чаще на +${b.freq - exact.freq}, нужно от $RARE_MORE")
+                            no("итог ${score(b)}, нужно от $scoreMin")
+                        }
+                    }
+                } else if (knownRaw != null && knownFix == null) {
+                    ok("«$lower» есть в словаре, част ${exact.freq}"); undone(knownRaw.word)
+                } else no("«$lower» есть в словаре: это не опечатка")
+            }
+        }
+        val explanation = Explanation(typed, letters(typed, touches, model), candidates, exact?.freq, Explanation.Decision(auto, checks, finalRule, why), result, tuning = t.name)
         return result to explanation
+    }
+
+    /** «1 раз», «3 раза», «5 раз». */
+    private fun times(n: Int) = when {
+        n % 10 in 2..4 && n % 100 !in 12..14 -> "раза"
+        else -> "раз"
     }
 
     /** Списки букв по касаниям (касания — только если известны для всего слова). */
@@ -382,6 +676,13 @@ class Suggester(
      * Итог двухбуквенного правила языка ([RuTwoLetter] или [EnTwoLetter]) для подсказок и отладки:
      * [word] — замена, [fix] — правило сработало, [hints] — варианты первыми в подсказках.
      */
+    /** Итог правила «клавиша соседнего ряда» ([RuRowFix], [EnRowFix]) для подсказок и отладки. */
+    /** Итог деления слитных слов ([RuSplit], [EnSplit]); [strong] — обе части очень частые или по списку. */
+    private class SplitDecision(val text: String?, val a: String, val b: String, val freqA: Int, val freqB: Int, val one: Boolean,
+                                val why: String, val strong: Boolean, val typoFreq: Int, val less: Int, val link: Boolean, val rivalRare: Int)
+
+    private class RowDecision(val word: String?, val text: String, val short: String, val kind: String, val words: List<String>, val freq: Int?)
+
     private class TwoLetter(val word: String?, val fix: Boolean, val text: String, val short: String, val hints: List<String>, val maxDp: Int, val maxDpRow: Int)
 
     /** Лучшее — в середине, второе — слева, третье — справа. */
@@ -418,8 +719,6 @@ class Suggester(
         /** Добавка за частоту (0–255) в dp: частота уточняет выбор только среди близких по касаниям. */
         const val FREQ_WEIGHT = 0.06f
         fun weighted(freq: Int): Int = Math.round(freq * FREQ_WEIGHT)
-        /** Слово часто идёт после предыдущего (данные словаря о следующем слове), dp. */
-        const val LINK = 5
         /** Слово из «Словаря» — выше любого словарного, dp. */
         const val USER_BONUS = 30
         /** Английская раскладка: дополнение личного слова — как слово частоты 100, dp. */

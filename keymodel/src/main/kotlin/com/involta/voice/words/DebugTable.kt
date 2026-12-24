@@ -22,8 +22,9 @@ object DebugTable {
 
     /** Кандидаты: слово — от левого края [WORD_X], числа — по центрам столбцов [CAND_X]. */
     const val WORD_X = 0.027f
-    val CAND_HEAD = listOf("касания dp", "част", "связь", "итог")
-    val CAND_X = listOf(0.42f, 0.58f, 0.70f, 0.82f)
+    /** Столбца «связь» нет (сборки 314–315). */
+    val CAND_HEAD = listOf("касания dp", "част", "итог")
+    val CAND_X = listOf(0.46f, 0.64f, 0.82f)
 
     fun touchHeader(): List<Cell> = TOUCH_HEAD.mapIndexed { i, h -> Cell(h, TOUCH_X[i]) }
 
@@ -38,7 +39,7 @@ object DebugTable {
         val shown = if (r.word.length > wordChars) r.word.take(wordChars - 1) + "…" else r.word
         val word = if (r.typed) "$shown ${r.edits}" else shown
         return listOf(Cell(word, WORD_X, left = true)) +
-            listOf(r.cost, r.freq, r.link, r.total).mapIndexed { i, t -> Cell(t, CAND_X[i]) }
+            listOf(r.cost, r.freq, r.total).mapIndexed { i, t -> Cell(t, CAND_X[i]) }
     }
 
     /**
@@ -104,20 +105,69 @@ object DebugTable {
 
     /** Строка кандидата; [winner] — слово, которое выбрано (зелёное). */
     data class CandidateRow(
-        val word: String, val edits: String, val cost: String, val freq: String, val link: String,
+        val word: String, val edits: String, val cost: String, val freq: String,
         val total: String, val winner: Boolean, val typed: Boolean,
     )
 
-    fun candidates(x: Explanation, autocorrectHere: Boolean = true): List<CandidateRow> {
+    /** [withTyped] — строка набранного слова с прочерками (лог); окно отладки её не показывает (сборка 320). */
+    fun candidates(x: Explanation, autocorrectHere: Boolean = true, withTyped: Boolean = true): List<CandidateRow> {
         val win = (if (autocorrectHere) x.decision.autocorrect else null) ?: x.candidates.firstOrNull()?.word
         val rows = x.candidates.map { c ->
             CandidateRow(c.word, if (c.bonus > 0) "${c.edits} +${c.bonus}" else c.edits, c.cost.toString(), c.freq.toString(),
-                "+${c.link}", c.total.toString(), winner = c.word == win, typed = false)
+                c.total.toString(), winner = c.word == win, typed = false)
         }
         // Набранное слово, если его нет среди кандидатов: с прочерками.
-        val typedRow = if (x.candidates.any { it.word.equals(x.typed, ignoreCase = true) }) emptyList()
-            else listOf(CandidateRow(x.typed.lowercase(), "(набрано)", "–", x.typedFreq?.toString() ?: "–", "–", "–", winner = false, typed = true))
+        val typedRow = if (!withTyped || x.candidates.any { it.word.equals(x.typed, ignoreCase = true) }) emptyList()
+            else listOf(CandidateRow(x.typed.lowercase(), "(набрано)", "–", x.typedFreq?.toString() ?: "–", "–", winner = false, typed = true))
         return rows + typedRow
+    }
+
+    /**
+     * Итог для окна отладки: [yes] — будет ли автозамена (то же слово, что поставит пробел),
+     * [items] — условия: ✓ выполнено, ✕ — только то, из-за чего замены нет (при замене их нет).
+     */
+    data class Verdict(val yes: Boolean, val items: List<Explanation.Check>)
+
+    /** Итог по разбору [x]; [noAutocorrect] — почему автозамены в этом поле нет вообще (null — есть). */
+    fun verdict(x: Explanation, noAutocorrect: String?): Verdict {
+        if (noAutocorrect != null) return Verdict(false, listOf(Explanation.Check(false, noAutocorrect)))
+        val yes = x.decision.autocorrect != null
+        // Старые разборы (без списка) — по условиям лога.
+        val all = x.decision.why.ifEmpty { x.decision.checks.map { Explanation.Check(it.ok, it.text) } }
+        if (yes) return Verdict(true, all.filter { it.ok })
+        val items = if (all.any { !it.ok }) all else all + Explanation.Check(false, "подходящего исправления нет")
+        return Verdict(false, items)
+    }
+
+    /**
+     * Цвет буквы по расстоянию [dp] от касания (ARGB): плавно зелёный около 0, жёлтый около 20,
+     * оранжевый около 30–35, красный от 40.
+     */
+    fun dpColor(dp: Int): Int {
+        val stops = DP_STOPS
+        if (dp <= stops.first().first) return stops.first().second
+        for (i in 1 until stops.size) {
+            val (d1, c1) = stops[i]
+            if (dp <= d1) {
+                val (d0, c0) = stops[i - 1]
+                return mix(c0, c1, (dp - d0).toFloat() / (d1 - d0))
+            }
+        }
+        return stops.last().second
+    }
+
+    /** Точки шкалы цвета: dp → цвет. */
+    val DP_STOPS = listOf(
+        0 to 0xFF81C995.toInt(),   // зелёный
+        20 to 0xFFFDD663.toInt(),  // жёлтый
+        32 to 0xFFFCAD70.toInt(),  // оранжевый
+        40 to 0xFFF28B82.toInt(),  // красный
+    )
+
+    private fun mix(a: Int, b: Int, k: Float): Int {
+        fun ch(c: Int, s: Int) = (c shr s) and 0xFF
+        fun m(s: Int) = (ch(a, s) + (ch(b, s) - ch(a, s)) * k).roundToInt()
+        return (0xFF shl 24) or (m(16) shl 16) or (m(8) shl 8) or m(0)
     }
 
     /** «АВТОЗАМЕНА → «Привет»» или «только подсказки» (с причиной, если автозамены здесь нет вообще). */

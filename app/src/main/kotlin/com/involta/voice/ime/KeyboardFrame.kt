@@ -97,6 +97,36 @@ class KeyboardFrame(context: Context, val toolbar: ToolbarView, val pad: KeyPadV
         addView(view, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(m, m, m, 0) })
     }
 
+    /**
+     * Окно отладки — только в оставшемся над клавиатурой месте (сборка 320). Раньше оно росло по
+     * содержимому до 42 % высоты экрана, и в альбомной сумма с клавиатурой выходила за окно: низ
+     * клавиатуры (ряд пробела) обрезался, а клавиши сдвигались при наборе. Место — из высоты,
+     * которую система дала окну клавиатуры, минус клавиши и отступы; без привязки к телефону.
+     */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        (debug as? DebugPanelView)?.let { d ->
+            val w = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
+            val ws = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
+            val us = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            toolbar.measure(ws, us)
+            content.measure(ws, us)
+            val keys = toolbar.measuredHeight + content.measuredHeight + paddingTop + paddingBottom
+            val margin = (d.layoutParams as? MarginLayoutParams)?.let { it.topMargin + it.bottomMargin } ?: 0
+            d.room = com.involta.voice.keys.DebugHeight.room(available(heightMeasureSpec), keys, margin)
+            d.landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    /** Высота, которую система дала окну клавиатуры; не задана — экран без строки состояния и выреза. */
+    private fun available(spec: Int): Int {
+        if (MeasureSpec.getMode(spec) != MeasureSpec.UNSPECIFIED) return MeasureSpec.getSize(spec)
+        val top = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+            rootWindowInsets?.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout())?.top ?: 0
+        else 0
+        return resources.displayMetrics.heightPixels - top
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         val r = Landscape.of(resources, w)?.panelRadius ?: com.involta.voice.keys.KeyMetrics(w.toFloat()).panelRadius

@@ -133,7 +133,6 @@ class SuggestLog(val capacity: Int = CAPACITY) {
                 sb.append(",\"edits\":").append(str(c.edits))
                 sb.append(",\"cost\":").append(c.cost)
                 sb.append(",\"freq\":").append(c.freq)
-                sb.append(",\"link\":").append(c.link)
                 sb.append(",\"bonus\":").append(c.bonus)
                 sb.append(",\"total\":").append(c.total).append('}')
             }

@@ -201,6 +201,7 @@ class VoiceIme : InputMethodService(), KeySink {
             // Другое поле: касания и разбор прошлого слова к нему не относятся.
             touches.reset()
             lastFinished = null
+            pendingFinished = null
             sheet = EnterRule.startSheet(info.inputType)
             latch.reset()
             symbolReturn.reset()
@@ -592,8 +593,12 @@ class VoiceIme : InputMethodService(), KeySink {
         if (!ic.getSelectedText(0).isNullOrEmpty()) return false
         unhighlight()
         syncKeys()
-        val ctx = WordContext.of(ic.getTextBeforeCursor(64, 0) ?: "")
-        val fix = com.involta.voice.words.SeparatorFix.decide(ctx, wordTouches, separator) { c, t -> words.now(c, t) }?.corrected ?: return false
+        val before = ic.getTextBeforeCursor(64, 0) ?: ""
+        val ctx = WordContext.of(before)
+        val raw = com.involta.voice.words.SeparatorFix.decide(ctx, wordTouches, separator) { c, t -> words.now(c, t) }?.corrected ?: return false
+        // Английское короткое слово с цифрой первой в начале предложения: «5he» → «The» (сборка 315).
+        val fix = if (lang != Lang.EN) raw else com.involta.voice.words.EnShortDigit.capital(raw, ctx.typed,
+            before.toString().removeSuffix(ctx.typed), capsField())
         ic.beginBatchEdit()
         ic.deleteSurroundingText(ctx.typed.length, 0)
         ic.commitText(fix + separator, 1)
@@ -700,6 +705,10 @@ class VoiceIme : InputMethodService(), KeySink {
         val ic = currentInputConnection ?: return
         latch.suggest(ic.getCursorCapsMode(info.inputType) != 0)
     }
+
+    /** Поле просит заглавные (предложения, слова или все) — как для автозаглавной Shift. */
+    private fun capsField(): Boolean = (editor?.inputType ?: 0) and
+        (InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS) != 0
 
     private val rawField: Boolean
         get() = (editor?.inputType ?: 0) and InputType.TYPE_MASK_CLASS == InputType.TYPE_NULL
@@ -1028,6 +1037,8 @@ class VoiceIme : InputMethodService(), KeySink {
     private var debugView: DebugPanelView? = null
     /** Последнее законченное слово и что вставлено: разбор — пока курсор сразу после него. */
     private var lastFinished: Pair<com.involta.voice.words.Explanation, String>? = null
+    /** Законченное слово (вставленное), чей разбор ещё считается в фоне: окно пока не меняется. */
+    private var pendingFinished: String? = null
     /** Номера законченных слов: разбор считается в фоне, а автозамену могут отменить раньше. */
     private var finishedSeq = 0
     /** Номер запроса разбора для окна: показывается только последний. */
@@ -1057,13 +1068,12 @@ class VoiceIme : InputMethodService(), KeySink {
 
     private fun showExplanation(x: com.involta.voice.words.Explanation?, note: String?) {
         val v = debugView ?: return
-        v.noAutocorrect = when {
+        // Причина, заметка и разбор — за один раз: одно перестроение окна (сборка 320).
+        v.show(when {
             !prefs.autocorrect -> "автозамена выключена в настройках"
             !SuggestionRow.autocorrectAllowed(field()) -> SuggestionRow.noAutocorrectReason(field())
             else -> null
-        }
-        v.note = note
-        v.explanation = x
+        }, note, x)
         frame?.pad?.debugTouches = com.involta.voice.words.DebugWord.dots(x)
     }
 
@@ -1080,14 +1090,19 @@ class VoiceIme : InputMethodService(), KeySink {
         if (noWords != null) {
             // Английская раскладка, поле без подсказок: словаря нет, а таблица касаний — есть.
             if (ctx.typed.isEmpty()) {
-                val last = lastFinished?.takeIf { com.involta.voice.words.DebugWord.lastVisible(before, it.second) }
+                val idle = com.involta.voice.words.DebugWord.idle(before, lastFinished?.second, pendingFinished)
+                if (idle == com.involta.voice.words.DebugWord.Idle.KEEP) return
+                val last = lastFinished?.takeIf { idle == com.involta.voice.words.DebugWord.Idle.LAST }
                 showExplanation(last?.first, if (last != null) "Последнее набранное слово." else "Подсказок здесь нет: $noWords.")
             } else showExplanation(com.involta.voice.words.Explanation.touchesOnly(ctx.typed, touches.forWord(ctx.typed), "подсказок нет: $noWords"), null)
             return
         }
         if (ctx.typed.isEmpty()) {
+            // Разбор законченного слова ещё считается — окно и точки не трогать (не мигать).
             // Стёрли слово целиком или ушли от него — пусто (без точек).
-            val last = lastFinished?.takeIf { com.involta.voice.words.DebugWord.lastVisible(before, it.second) }
+            val idle = com.involta.voice.words.DebugWord.idle(before, lastFinished?.second, pendingFinished)
+            if (idle == com.involta.voice.words.DebugWord.Idle.KEEP) return
+            val last = lastFinished?.takeIf { idle == com.involta.voice.words.DebugWord.Idle.LAST }
             showExplanation(last?.first, if (last != null) "Последнее набранное слово." else "Слово не начато.")
             return
         }
@@ -1122,13 +1137,15 @@ class VoiceIme : InputMethodService(), KeySink {
         }
         if (!com.involta.voice.words.SuggestLog.allowed(lang, field())) return
         val seq = ++finishedSeq
+        pendingFinished = inserted
         val noAuto = !SuggestionRow.autocorrectAllowed(field())
         val layout = keyLayout(ctx.typed)
         words.explain(ctx, wordTouches) { found ->
             // Адресная строка: решение в логе — как на деле, без автозамены.
             val x = if (found == null || !noAuto) found else com.involta.voice.words.SuggestionRow.withoutAutocorrect(found, "адресная строка — автозамены нет")
             explainedSeq = seq
-            if (x == null) return@explain
+            if (seq == finishedSeq) pendingFinished = null
+            if (x == null) { refreshDebug(); return@explain }
             // Отправил вводом слово не из словаря, и автозамена его бы не тронула — слабый сигнал «моё».
             if (sent && how == com.involta.voice.words.SuggestLog.How.TYPED && x.typedFreq == null && x.decision.autocorrect == null &&
                 x.candidates.none { it.source == com.involta.voice.words.Explanation.Source.USER && it.word.equals(ctx.typed, ignoreCase = true) })

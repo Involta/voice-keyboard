@@ -132,8 +132,11 @@ class TouchKeys private constructor(
             val letters = typed.lowercase()
             // Касания — только если они есть для всего слова.
             val all = touches?.takeIf { it.size == letters.length }
-            // Цифра-опечатка в любом месте слова (до двух) — буквы под ней (сборки 169, 311, 312).
-            val digitInside = DigitTypo.fixable(letters)
+            // Цифра-опечатка в любом месте слова (до двух) — буквы под ней (сборки 169, 311, 312);
+            // и в коротком слове: русском («5у», «н5», сборка 314) и английском («5o», «no5», 315).
+            val digitInside = DigitTypo.fixable(letters) ||
+                rects.lang == Lang.RU && (ShortDigit.applies(letters) || ShortDigit.appliesTwo(letters)) ||
+                rects.lang == Lang.EN && (EnShortDigit.applies(letters) || EnShortDigit.appliesTwo(letters))
             val l = ArrayList<List<KeyCost>>(letters.length)
             val m = ArrayList<Boolean>(letters.length)
             // Пробел — только по настоящей точке касания буквы.

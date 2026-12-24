@@ -63,7 +63,7 @@ class DigitAnyTest {
     fun helpListsTheDigitRules() {
         val text = HelpText.parts().joinToString("\n") { it.text }
         assertTrue(text.contains("Цифра вместо буквы"))
-        for (s in listOf("4акой → какой", "интер4сно → интересно", "коне1 → конец", "с3оль3о → сколько", "2й, 3д, мп3", "10й, 2025г", "3-х", "3ds, 2ГИС"))
+        for (s in listOf("4акой → какой", "интер4сно → интересно", "коне1 → конец", "с3оль3о → сколько", "2й, 3д, 4к, 5г, мп3", "10й, 2025г", "3-х", "3ds, 2ГИС"))
             assertTrue(s, text.contains(s))
     }
 }

@@ -175,7 +175,7 @@ class RuTwoLetterTest {
         assertNull(s.suggest("ПК", null, with("ПК", 1, side('к', half('к')))).autocorrect)
         assertNull(s.suggest("ок", null, with("ок", 1, side('к', half('к')))).autocorrect)
         for (c in "иваксоуяж") for (dx in listOf(-half(c), half(c))) assertNull("$c", s.suggest("$c", null, listOf(side(c, dx))).autocorrect)
-        for (w in listOf("т1", "1т", "2й", "н5")) assertNull(w, s.suggest(w, null, null).autocorrect)
+        for (w in listOf("т1", "1т", "2й")) assertNull(w, s.suggest(w, null, null).autocorrect)
         for (w in listOf("ok", "hi", "go", "OK")) {
             assertFalse(w, RuTwoLetter.applies(w))
             assertNull(w, s.suggest(w, null, null).autocorrect)

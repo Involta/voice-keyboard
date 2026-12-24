@@ -27,6 +27,21 @@ object DebugWord {
         return end == inserted.length || !isWordChar(before[end - inserted.length - 1])
     }
 
+    /** Слово не начато: [LAST] — разбор последнего слова, [KEEP] — оставить что есть (разбор ещё считается), [EMPTY] — пусто. */
+    enum class Idle { LAST, KEEP, EMPTY }
+
+    /**
+     * Что показать, когда слово перед курсором не начато (сборка 320): [last] — слово, чей разбор
+     * готов; [pending] — законченное слово, чей разбор ещё считается в фоне. Пока он считается и
+     * курсор сразу после этого слова — прежнее содержимое и точки остаются (без мигания «Слово не
+     * начато»). Стёрли слово или ушли курсором — пусто, как раньше.
+     */
+    fun idle(before: CharSequence, last: String?, pending: String?): Idle = when {
+        pending != null && lastVisible(before, pending) -> Idle.KEEP
+        last != null && lastVisible(before, last) -> Idle.LAST
+        else -> Idle.EMPTY
+    }
+
     private fun isWordChar(c: Char) = c.isLetterOrDigit() || c == '-' || c == '\''
 
     /** Пробел, знак и пробел («кот. »), не больше. */

@@ -89,7 +89,7 @@ object SuggestLogView {
             val source = runCatching { Explanation.Source.valueOf((m["src"] as? String).orEmpty().uppercase()) }
                 .getOrDefault(Explanation.Source.CORRECTION)
             Explanation.Candidate((m["w"] as? String).orEmpty(), source, (m["edits"] as? String).orEmpty(),
-                int(m, "cost"), int(m, "freq"), int(m, "link"), int(m, "bonus"), int(m, "total"))
+                int(m, "cost"), int(m, "freq"), int(m, "bonus"), int(m, "total"))
         }
         val checks = (o["checks"] as? List<Any?>).orEmpty().mapNotNull { c ->
             val m = c as? Map<String, Any?> ?: return@mapNotNull null

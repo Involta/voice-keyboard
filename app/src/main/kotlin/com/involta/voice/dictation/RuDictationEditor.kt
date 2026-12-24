@@ -156,7 +156,7 @@ class RuDictationState private constructor(context: Context) {
 
     /** Варианты для барабана: личные исправления (на телефоне), термины. */
     val variants = ru.voicelab.variants.VariantEngine(
-        RuEngineConfig.TERMS,
+        { RuEngineConfig.terms(context) },
         ru.voicelab.variants.PersonalCorrections(PrefsCorrectionStore(context))
     )
 
@@ -188,7 +188,7 @@ class RuDictationState private constructor(context: Context) {
     fun refreshSystemWords(): List<String> = systemWords().also { systemCache = it }
 
     /** Все слова «Словаря»: встроенные, выученные, ручные и системные, без исключённых. */
-    fun allWords(system: List<String> = systemCache): List<String> = learned.all(RuEngineConfig.TERMS.hotwords, system)
+    fun allWords(system: List<String> = systemCache): List<String> = learned.all(RuEngineConfig.terms(appContext).hotwords, system)
 
     /** Формы слов для барабана (словарь форм); null — ещё грузится или не открылся. */
     @Volatile var endings: com.involta.voice.morph.Endings? = null
@@ -251,6 +251,8 @@ interface RuEditorHost {
     fun deliver(text: String): Boolean
     /** Закрыть редактор (без вставки или после неё). */
     fun closeEditor()
+    /** Окно редактора на экране (для «Музыка на паузу»: фокус дают приложению на переднем плане). */
+    val shown: Boolean get() = true
 }
 
 /** Вставка черновика в поле ровно один раз, с пробелом перед ним при необходимости. */
@@ -1106,7 +1108,7 @@ class RuDictationEditor(
 
     private fun needKeyboard() = !keyboardVisible.value || host.isActivity
 
-    private var dictation = RuDictation(context, state.engine, host.scope, this)
+    private var dictation = RuDictation(context, state.engine, host.scope, this) { host.shown }
     /** Текст текущей диктовки: ⌫ и ↵ во время записи. */
     private var composer = DictationComposer()
 
@@ -1327,7 +1329,7 @@ class RuDictationEditor(
         setKeyboardVisible(false)
         composer = DictationComposer(prefix)
         breakWaiting.value = false
-        dictation = RuDictation(context, state.engine, host.scope, this)
+        dictation = RuDictation(context, state.engine, host.scope, this) { host.shown }
         dictation.start()
     }
 

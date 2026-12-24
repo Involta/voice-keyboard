@@ -1,6 +1,7 @@
 package com.involta.voice.dictation
 
 import com.involta.voice.R
+import com.involta.voice.audio.MusicPause
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -15,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -27,12 +29,41 @@ import java.util.concurrent.Executors
 import kotlin.math.sqrt
 
 private const val TAG = "VoiceKbdRu"
+/** Лог «Музыка на паузу»: запрос и отпускание аудиофокуса. */
+private const val MUSIC_TAG = "VoiceKbdMusic"
 
 /** Параметры русского движка (утверждены по итогам веб-стенда). */
 object RuEngineConfig {
-    /** Словарь терминов (voicelab-variants/terms.txt): он же варианты барабана. */
-    val TERMS: ru.voicelab.variants.TermDictionary by lazy { ru.voicelab.variants.TermDictionary.default() }
-    val HOTWORDS: List<String> get() = TERMS.hotwords
+    /** Словарь терминов: файл мастера (с 323 не в APK), путь — как в assets/setup/files.txt. */
+    const val TERMS_ASSET = "dict/terms.txt"
+    @Volatile private var termsFile: ru.voicelab.variants.TermsFile? = null
+
+    private fun termsFile(context: Context): ru.voicelab.variants.TermsFile = termsFile ?: synchronized(this) {
+        termsFile ?: context.applicationContext.let { app ->
+            ru.voicelab.variants.TermsFile(
+                stamp = { com.involta.voice.settings.ModelFiles.stamp(app, TERMS_ASSET) },
+                read = { com.involta.voice.settings.ModelFiles.text(app, TERMS_ASSET) },
+            )
+        }.also { termsFile = it }
+    }
+
+    /**
+     * Словарь терминов (он же hotwords и варианты барабана). Файла ещё нет — пустой; появился или
+     * сменился — подхватывается без перезапуска (проверка метки не чаще раза в 2 с).
+     */
+    fun terms(context: Context): ru.voicelab.variants.TermDictionary = termsFile(context).get()
+
+    /**
+     * Загрузка мастера закончилась: файл терминов мог появиться или смениться. Сменился — новый
+     * словарь сразу, а модель перезагружается с новыми hotwords.
+     */
+    fun termsDownloaded(context: Context) {
+        val f = termsFile(context)
+        f.invalidate()
+        if (!f.refresh()) return
+        Log.i(TAG, "terms file changed: ${f.get().terms.size} terms")
+        RuDictationState.peek()?.engine?.requestReload()
+    }
     /** Параметры распознавателя; hotwords — термины словаря и личный список (см. [RuEngine.hotwordsProvider]). */
     fun config(hotwords: List<String>) = GigaamConfig(
         maxActivePaths = 3,
@@ -65,7 +96,7 @@ class RuEngine(context: Context) {
     @Volatile private var recognizer: GigaamRecognizer? = null
 
     /** Полный список hotwords для следующей загрузки модели. */
-    @Volatile var hotwordsProvider: () -> List<String> = { RuEngineConfig.HOTWORDS }
+    @Volatile var hotwordsProvider: () -> List<String> = { RuEngineConfig.terms(appContext).hotwords }
 
     /** Модель, загружается при первом вызове (~3 с, первый раз ещё копирование ~250 МБ). Только из [dispatcher]. */
     fun recognizerBlocking(): GigaamRecognizer {
@@ -244,7 +275,13 @@ class RuDictation(
     private val engine: RuEngine,
     private val scope: CoroutineScope,
     private val listener: RuDictationListener,
+    /** Окно диктовки на экране (Activity в resumed): на Android 15 фокус дают только приложению на переднем плане. */
+    private val shown: () -> Boolean = { true },
 ) {
+    private val musicFocus = RuMusicFocus(context)
+    /** «Музыка на паузу» на эту запись: фокус берётся перед стартом микрофона и отпускается один раз. */
+    private val music = MusicPause(com.involta.voice.settings.KeyboardPrefs(context).musicPause, musicFocus) { Log.i(MUSIC_TAG, it) }
+        .also { m -> musicFocus.onChange = { m.lost(it) } }
     private val chunks = Channel<ShortArray>(Channel.UNLIMITED)
     private var recordJob: Job? = null
     private var decodeJob: Job? = null
@@ -275,17 +312,20 @@ class RuDictation(
                     maxOf(minBuf, rate * 2),
                 )
             } catch (e: Exception) {
+                music.release("mic not opened")
                 post { listener.onError(context.getString(R.string.error_mic_unavailable_reason, e.message)) }
                 chunks.close()
                 return@launch
             }
             if (record.state != AudioRecord.STATE_INITIALIZED) {
+                music.release("mic not opened")
                 record.release()
                 post { listener.onError(context.getString(R.string.error_mic_unavailable)) }
                 chunks.close()
                 return@launch
             }
             try {
+                pauseMusic()
                 record.startRecording()
                 val step = rate / 10 // 100 мс
                 var chunkCount = 0
@@ -297,6 +337,7 @@ class RuDictation(
                         record.activeRecordingConfiguration?.isClientSilenced == true) {
                         silencedReported = true
                         Log.w(TAG, "recording silenced by system")
+                        music.release("recording silenced")
                         post { listener.onError(context.getString(R.string.error_mic_silenced)) }
                     }
                     val buf = ShortArray(step)
@@ -321,6 +362,7 @@ class RuDictation(
             } finally {
                 try { record.stop() } catch (_: Exception) {}
                 record.release()
+                music.release(if (cancelled) "cancelled" else "recording ended")
                 chunks.close()
             }
         }
@@ -331,6 +373,7 @@ class RuDictation(
                 engine.recognizerBlocking()
             } catch (e: Throwable) {
                 Log.e(TAG, "model load failed", e)
+                music.release("model failed")
                 post { listener.onLoading(false); listener.onError(context.getString(R.string.error_model_failed, e.message)) }
                 for (c in chunks) { /* слить звук */ }
                 return@launch
@@ -379,6 +422,22 @@ class RuDictation(
                 engine.release()
             }
         }
+    }
+
+    /**
+     * Перед стартом микрофона: дождаться, пока окно на экране (до 1 с), взять фокус и дать плееру
+     * встать на паузу (до 0,5 с), чтобы музыка не попала в начало записи. Выключено — сразу.
+     */
+    private suspend fun pauseMusic() {
+        if (!music.enabled) { music.take(); return }
+        var waited = 0
+        while (!shown() && waited < 1000 && recording) { delay(10); waited += 10 }
+        if (!recording) return
+        if (waited > 0) Log.i(MUSIC_TAG, "music pause: waited $waited ms for the window (shown=${shown()})")
+        if (!music.take()) return
+        var paused = 0
+        while (musicFocus.musicActive && paused < 500 && recording) { delay(20); paused += 20 }
+        Log.i(MUSIC_TAG, "music pause: music active=${musicFocus.musicActive} after $paused ms, start recording")
     }
 
     /** Остановить запись; итог придёт в [RuDictationListener.onFinal]. */

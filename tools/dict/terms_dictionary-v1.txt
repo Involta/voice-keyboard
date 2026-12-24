@@ -1,6 +1,6 @@
-# Словарь терминов Voice Keyboard.
-# Строка: Термин: как его слышит модель, через запятую.
-# Термины (левая часть) — это же hotwords для GigaAM.
+# Voice Keyboard term dictionary.
+# Line format: Term: how the speech model hears it, comma-separated.
+# The terms (left side) are also used as GigaAM hotwords.
 Zoom: зум, зом, зоом
 Figma: фигма
 Telegram: телеграм, телеграмм
@@ -14,7 +14,7 @@ dashboard: дашборд, дэшборд
 Google Docs: гугл докс, гугл док
 FUTO: футо, фьюто
 
-# ===== IT: языки программирования и форматы =====
+# ===== IT: programming languages and formats =====
 Python: питон, пайтон, пайтен
 JavaScript: джаваскрипт, джава скрипт, жаваскрипт
 TypeScript: тайпскрипт, тайп скрипт
@@ -58,7 +58,7 @@ CSV: цсв, си эс ви
 Markdown: маркдаун
 LaTeX: латех
 
-# ===== IT: фреймворки и библиотеки =====
+# ===== IT: frameworks and libraries =====
 React: реакт, риакт
 React Native: реакт нейтив, риакт нейтив
 Vue: вью, вью джей эс
@@ -156,7 +156,7 @@ Tilda: тильда
 Webflow: вебфлоу
 Shopify: шопифай
 
-# ===== IT: базы данных =====
+# ===== IT: databases =====
 PostgreSQL: постгрес, постгрескуэль, постгре эс кью эль
 MySQL: майсиквел, май эс кью эль, майэскьюэль
 MongoDB: монга, монго, монгодб
@@ -174,7 +174,7 @@ Snowflake: сноуфлейк
 BigQuery: бигквери, биг квери
 ORM: орм, оэрэм
 
-# ===== IT: DevOps, инфраструктура, ОС =====
+# ===== IT: DevOps, infrastructure, OS =====
 Git: гит
 GitHub: гитхаб, гит хаб
 Bitbucket: битбакет, бит бакет
@@ -280,7 +280,7 @@ Home Assistant: хоум ассистант
 MQTT: эм кью ти ти
 Zigbee: зигби
 
-# ===== IT: облака =====
+# ===== IT: clouds =====
 AWS: авс, эй дабл ю эс
 Azure: ажур, азур, эжур
 Google Cloud: гугл клауд
@@ -302,7 +302,7 @@ SaaS: саас
 PaaS: паас
 IaaS: иаас
 
-# ===== IT: среды разработки и инструменты =====
+# ===== IT: IDEs and tools =====
 VS Code: вс код, вскод, ви эс код
 Visual Studio: визуал студио
 IntelliJ IDEA: интеллидж идея, интелиджей, интеллиджей
@@ -330,7 +330,7 @@ CLI: си эл ай, сиэлай
 GUI: гуи, джи ю ай
 ProGuard: прогард
 
-# ===== IT: рабочие термины разработки =====
+# ===== IT: development terms =====
 pull request: пул реквест, пулл реквест, пул риквест
 API: апи, эйпиай, апиай
 QA: кьюэй, кью эй
@@ -366,7 +366,7 @@ RBAC: эр бак, рбак
 Lighthouse: лайтхаус
 Zeplin: зеплин
 
-# ===== Речь и голосовой ввод =====
+# ===== Speech and voice input =====
 GigaAM: гигаам, гига ам, гига эй эм
 hotword: хотворд, хот ворд
 beam search: бим серч, бимсерч
@@ -386,7 +386,7 @@ llama.cpp: ллама си пи пи
 GGUF: джи джи ю эф
 Sherpa-ONNX: шерпа оникс
 
-# ===== AI и нейросети =====
+# ===== AI and neural networks =====
 ChatGPT: чат джипити, чатгпт, чат гпт, чат джи пи ти
 GPT: джипити, гпт
 GPT-4: гпт четыре, джипити четыре
@@ -437,7 +437,7 @@ NLP: эн эль пи, энэлпи
 deep learning: дип лернинг, диплернинг
 machine learning: машин лернинг, мэшин лернинг
 
-# ===== Рабочие сервисы и офис =====
+# ===== Work services and office =====
 Slack: слак, слэк
 Notion: ноушн, ношн, ноушен
 Miro: миро
@@ -562,7 +562,7 @@ GarageBand: гараж бэнд, гаражбенд
 Procreate: прокриэйт, прокреат
 GIMP: гимп
 
-# ===== Российские сервисы, бренды и особые написания =====
+# ===== Russian services, brands and special spellings =====
 Wildberries: вайлдберриз, валдберис, вайлдберис, вайлдберрис
 WB: вэбэ, вэ бэ
 Ozon Bank: озон банк
@@ -674,7 +674,7 @@ PayPal: пейпал, пэйпал
 Mastercard: мастеркард, мастер кард
 UnionPay: юнионпей, юнион пэй
 
-# ===== Мессенджеры, соцсети, медиа =====
+# ===== Messengers, social networks, media =====
 WhatsApp: ватсап, вотсап, вацап
 YouTube: ютуб, ютьюб
 YouTube Shorts: ютуб шортс
@@ -740,7 +740,7 @@ GTA: гэтэа, джи ти эй
 World of Tanks: ворлд оф танкс
 Genshin Impact: геншин, геншин импакт
 
-# ===== Техника: Apple =====
+# ===== Tech: Apple =====
 Apple: эпл, эппл
 iPhone: айфон
 iPhone Pro: айфон про
@@ -772,7 +772,7 @@ MagSafe: магсейф
 Lightning: лайтнинг
 CarPlay: карплей, кар плей
 
-# ===== Техника: телефоны, компьютеры, гаджеты =====
+# ===== Tech: phones, computers, gadgets =====
 Samsung: самсунг
 Samsung Galaxy: самсунг гэлакси, самсунг галакси
 Galaxy Z Fold: гэлакси фолд, галакси фолд
@@ -858,7 +858,7 @@ PocketBook: покетбук
 Android TV: андроид тв, андроид тиви
 Android Auto: андроид авто
 
-# ===== Авто и мото =====
+# ===== Cars and motorcycles =====
 Tesla: тесла
 BMW: бмв, бэмвэ, би эм дабл ю, бэха
 BMW X5: бмв икс пять, бэмвэ икс пять
@@ -921,7 +921,7 @@ Ducati: дукати
 Yamaha: ямаха
 Kawasaki: кавасаки
 
-# ===== Бренды одежды, еды и товаров =====
+# ===== Clothing, food and consumer brands =====
 Nike: найк, найки
 Adidas: адидас
 Reebok: рибок
@@ -953,7 +953,7 @@ Duty Free: дьюти фри
 Nivea: нивея
 Gillette: жиллетт, джилет
 
-# ===== Бизнес, маркетинг, менеджмент =====
+# ===== Business, marketing, management =====
 KPI: кейпиай, кипиай, кпи
 CRM: си ар эм, црм, срм
 ERP: и ар пи, ерп
@@ -1038,3 +1038,13 @@ work-life balance: ворк лайф баланс
 ad hoc: эд хок, ад хок
 as is: эз из
 TODO: туду, ту ду
+
+# ===== Services and slang =====
+горгаз: горгаз
+домклик: домклик, дом клик
+cashapp: кэшапп, кэш апп, кешапп, кеш апп
+bestbuy: бестбай, бест бай
+coinbase: коинбейс, коинбэйс, койнбейс, коин бейс
+wayfair: вейфэр, вэйфэр, уэйфэр
+doomscrolling: думскроллинг, думскролинг, дум скроллинг
+stablecoin: стейблкоин, стэйблкоин, стейблкойн, стейбл коин

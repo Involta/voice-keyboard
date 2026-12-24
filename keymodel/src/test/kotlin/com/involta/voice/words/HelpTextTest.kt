@@ -15,7 +15,8 @@ class HelpTextTest {
         assertTrue(text.contains("до ${Suggester.AUTO_DP} dp"))
         assertTrue(text.contains("от ${Suggester.LONG_WORD} букв (до ${Suggester.AUTO_DP_LONG} dp)"))
         assertTrue(text.contains("Пропущенная или лишняя буква — +${TouchKeys.EDIT}, лишняя далёкая клавиша — +${TouchKeys.FAR_EXTRA}, две буквы местами — +${TouchKeys.SWAP}."))
-        assertTrue(text.contains("× ${Suggester.FREQ_WEIGHT} + ${Suggester.LINK},"))
+        assertTrue(text.contains("Итог = −цена + частота слова × ${Suggester.FREQ_WEIGHT}. Больше итог — лучше."))
+        assertTrue(!text.contains("связь"))
         assertTrue(text.contains("подобраны вручную"))
         assertTrue(text.contains("По пробелу, переносу строки и знакам . , ! ? ; : ) ( [ ] { }"))
         assertTrue(text.contains("и цифры. При отправке («Отправить», «Готово») слово не исправляется."))
@@ -34,9 +35,9 @@ class HelpTextTest {
 
     @Test
     fun exampleLineAddsUp() {
-        val c = Explanation.Candidate("привет", Explanation.Source.CORRECTION, "ь→т", 14, 81, 0, 0, -14 + Suggester.weighted(81))
+        val c = Explanation.Candidate("привет", Explanation.Source.CORRECTION, "ь→т", 14, 81, 0, -14 + Suggester.weighted(81))
         val ex = HelpText.parts(c).single { it.style == HelpText.Style.EXAMPLE && it.text.startsWith("привет:") }
-        assertEquals("привет:  −14 + ${Suggester.weighted(81)} + 0 = ${c.total}", ex.text)
+        assertEquals("привет:  −14 + ${Suggester.weighted(81)} = ${c.total}", ex.text)
     }
 }
 

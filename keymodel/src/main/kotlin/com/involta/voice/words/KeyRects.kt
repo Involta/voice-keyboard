@@ -102,6 +102,12 @@ class KeyRects(
         return kotlin.math.sqrt(dx * dx + dy * dy)
     }
 
+    /** Номер ряда клавиши [c] сверху вниз (ряд цифр тоже считается); null — такой клавиши нет. */
+    fun row(c: Char): Int? {
+        val r = of(c) ?: return null
+        return bands.indexOfFirst { r.top >= it.first && r.bottom <= it.second }.takeIf { it >= 0 }
+    }
+
     /** Буквы клавиатуры (без цифр). */
     val letters: List<Char> = keys.keys.filter { it.isLetter() }
 

@@ -16,6 +16,8 @@
     <!-- Настройки -->
     <string name="settings_autocorrect">Autocorrect</string>
     <string name="settings_autocorrect_hint">Fix typos as you type</string>
+    <string name="settings_music_pause">Pause music</string>
+    <string name="settings_music_pause_hint">Pauses music while you dictate</string>
     <string name="settings_suggest_log">Autocorrect log</string>
     <string name="settings_suggest_log_hint">Fixed by autocorrect or AI: %1$d</string>
     <string name="settings_learned">Corrections</string>

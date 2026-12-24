@@ -172,7 +172,7 @@ class SettingsActivity : ComponentActivity() {
                                 override fun load() = state.allWords(state.refreshSystemWords())
                                 override fun delete(word: String) = state.learned.delete(word)
                                 override fun add(word: String) = state.learned.add(word,
-                                    com.involta.voice.dictation.RuEngineConfig.TERMS.hotwords + state.systemCache)
+                                    com.involta.voice.dictation.RuEngineConfig.terms(this@SettingsActivity).hotwords + state.systemCache)
                             }
                         }
                         DictionaryScreen(source, changed = { dictionaryChanged = true }) {
@@ -227,6 +227,7 @@ class SettingsActivity : ComponentActivity() {
         resumes.intValue
         var autocorrect by remember { mutableStateOf(prefs.autocorrect) }
         var gestures by remember { mutableStateOf(prefs.dictationGestures) }
+        var musicPause by remember { mutableStateOf(prefs.musicPause) }
         val logSize = remember(suggestLog.value) { SuggestLogStore.size(this) }
         var picked by theme
         var probe by remember { mutableStateOf("") }
@@ -240,6 +241,10 @@ class SettingsActivity : ComponentActivity() {
 
             // Одним списком с тонкими разделителями (сборка 270): языков нет — всегда русский и английский.
             SwitchRow(stringResource(R.string.settings_autocorrect), autocorrect, stringResource(R.string.settings_autocorrect_hint)) { autocorrect = it; prefs.autocorrect = it }
+            Divider()
+            SwitchRow(stringResource(R.string.settings_music_pause), musicPause, stringResource(R.string.settings_music_pause_hint)) {
+                musicPause = it; prefs.musicPause = it
+            }
             Divider()
             NavRow(stringResource(R.string.settings_suggest_log), stringResource(R.string.settings_suggest_log_hint, logSize)) { suggestLog.value = true }
             Divider()

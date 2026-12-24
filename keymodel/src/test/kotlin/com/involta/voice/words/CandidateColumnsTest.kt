@@ -42,15 +42,35 @@ class CandidateColumnsTest {
 
     @Test
     fun monospaceTextIsCentredUnderHeaders() {
-        val lines = ExplanationText.lines(x)
-        val start = lines.indexOfFirst { it.text.startsWith(" Кандидаты:") }
-        val head = lines[start].text
-        val rows = lines.drop(start + 1).takeWhile { it.cells != null }
-        assertTrue(rows.size >= 3)
-        val titles = DebugTable.CAND_HEAD.map { t -> head.indexOf(t) + t.length / 2f }
-        for (r in rows) {
-            val values = lastCentres(r.text, titles.size)
-            for (i in titles.indices) assertEquals("${r.text} / ${DebugTable.CAND_HEAD[i]}", titles[i], values[i], 0.5f)
+        // Столбца «связь» нет ни в русском, ни в английском (сборки 314–315).
+        val en = Suggester(buildTestDict(mapOf("hello" to 81, "help" to 74)), keys = { KeyRects.PHONE_EN }, lang = com.involta.voice.keys.Lang.EN)
+            .explain("helo", null, "helo".map { touchOn(it, rects = KeyRects.PHONE_EN) })
+        for ((ex, heads) in listOf(x to DebugTable.CAND_HEAD, en to DebugTable.CAND_HEAD)) {
+            val lines = ExplanationText.lines(ex)
+            val start = lines.indexOfFirst { it.text.startsWith(" Кандидаты:") }
+            val head = lines[start].text
+            heads.forEach { assertTrue(it, head.contains(it)) }
+            assertFalse(head.contains("связь"))
+            val rows = lines.drop(start + 1).takeWhile { it.cells != null }
+            assertTrue(rows.size >= 2)
+            val titles = heads.map { t -> head.indexOf(t) + t.length / 2f }
+            for (r in rows) {
+                val values = lastCentres(r.text, titles.size)
+                for (i in titles.indices) assertEquals("${r.text} / ${heads[i]}", titles[i], values[i], 0.5f)
+            }
         }
+    }
+
+    /** Старая запись лога со связью («link») читается: столбца нет, итог — как был записан. */
+    @Test
+    fun oldLogWithLinkStillReads() {
+        val old = """{"time":1,"typed":"привеь","inserted":"привет","how":"autocorrect","undone":false,"touches":[],""" +
+            """"candidates":[{"w":"привет","src":"correction","edits":"ь→т","cost":14,"freq":81,"link":5,"bonus":0,"total":-4}],""" +
+            """"typedFreq":null,"auto":"привет","rule":"","checks":[]}"""
+        val e = SuggestLogView.parse(old)!!
+        val c = e.explanation.candidates.single()
+        assertEquals(-4, c.total)
+        assertEquals(81, c.freq)
+        assertEquals(listOf("14", "81", "-4"), DebugTable.candidateCells(DebugTable.candidates(e.explanation).first()).drop(1).map { it.text })
     }
 }

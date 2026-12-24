@@ -74,6 +74,8 @@ class RuEditorActivity : ComponentActivity() {
     private var closing = false
     private val micDenied = mutableStateOf(false)
     private var micCallback: ((Boolean) -> Unit)? = null
+    /** Между onResume и onPause: окно на переднем плане (фокус звука на Android 15). */
+    @Volatile private var resumedNow = false
 
     private val micLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         Log.i("VoiceKbdRu", "editor activity: mic permission ${if (granted) "granted" else "denied"}")
@@ -85,6 +87,7 @@ class RuEditorActivity : ComponentActivity() {
         override val context: Context get() = this@RuEditorActivity
         override val scope: CoroutineScope get() = lifecycleScope
         override val isActivity: Boolean get() = true
+        override val shown: Boolean get() = resumedNow
 
         override fun requestMic(onResult: (Boolean) -> Unit) {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -224,6 +227,16 @@ class RuEditorActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         RuInsertBridge.openedFor?.let { target = it }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumedNow = true
+    }
+
+    override fun onPause() {
+        resumedNow = false
+        super.onPause()
     }
 
     override fun onStop() {

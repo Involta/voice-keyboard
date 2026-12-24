@@ -142,7 +142,11 @@ class SetupFiles private constructor(private val context: Context) {
             }
             main.post {
                 when (result) {
-                    SetupDownloader.Result.Done -> status.value = Status.DONE
+                    SetupDownloader.Result.Done -> {
+                        status.value = Status.DONE
+                        // Словарь терминов мог скачаться — подхватить без перезапуска (чтение — не на главном потоке).
+                        Thread({ com.involta.voice.dictation.RuEngineConfig.termsDownloaded(context) }, "terms-reload").start()
+                    }
                     SetupDownloader.Result.Paused -> status.value = Status.PAUSED
                     is SetupDownloader.Result.Failed -> { error.value = result.reason; status.value = Status.FAILED }
                 }

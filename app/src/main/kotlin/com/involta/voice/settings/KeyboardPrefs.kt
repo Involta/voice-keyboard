@@ -82,6 +82,11 @@ class KeyboardPrefs(context: Context) {
         get() = sp.getBoolean(K_GESTURES, false)
         set(value) = sp.edit().putBoolean(K_GESTURES, value).apply()
 
+    /** «Музыка на паузу»: на время голосового набора — временный аудиофокус. По умолчанию выключено. */
+    var musicPause: Boolean
+        get() = sp.getBoolean(K_MUSIC_PAUSE, com.involta.voice.audio.MusicPause.DEFAULT)
+        set(value) = sp.edit().putBoolean(K_MUSIC_PAUSE, value).apply()
+
     /** Недавние эмодзи (не секретные данные). */
     var recentEmoji: List<String>
         get() = sp.getString(K_RECENT, null)?.split('\u001E')?.filter { it.isNotEmpty() }.orEmpty()
@@ -125,6 +130,7 @@ class KeyboardPrefs(context: Context) {
         const val K_GESTURES = "dictation_gestures"
         const val K_SUGGESTIONS = "suggestions"
         const val K_AUTOCORRECT = "autocorrect"
+        const val K_MUSIC_PAUSE = "music_pause"
         const val K_SETUP_DONE = "setup_done"
         const val K_MIC_LATER = "setup_mic_later"
         const val K_MIC_ASKED = "setup_mic_asked"

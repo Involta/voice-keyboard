@@ -114,7 +114,7 @@ class WordDict(private val buf: ByteBuffer) {
                 if (!rest.regionMatches(0, n.text, 0, n.text.length, ignoreCase = true)) continue
                 val left = rest.substring(n.text.length)
                 if (left.isEmpty()) {
-                    if (n.known) out.add(Entry(prefix + n.text, n.freq, n.start, n.notAWord))
+                    if (n.known) out.add(Entry(prefix + n.text, n.freq, n.start, n.notAWord, n.offensive))
                 } else if (n.children >= 0) walk(n.children, left, prefix + n.text)
             }
         }
@@ -252,7 +252,7 @@ class WordDict(private val buf: ByteBuffer) {
 
     /** Слово словаря: написание, частота 0–255, адрес узла. */
     /** [notAWord] — запись «не слово» (редкое имя, фамилия, топоним v21): известна, но не предлагается. */
-    data class Entry(val word: String, val freq: Int, val address: Int, val notAWord: Boolean = false)
+    data class Entry(val word: String, val freq: Int, val address: Int, val notAWord: Boolean = false, val offensive: Boolean = false)
     /** Близкое слово: написание, частота, расстояние правки. */
     /**
      * Исправление: [distance] — цена по касаниям, dp; [linked] — у слова есть связи со следующими

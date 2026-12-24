@@ -30,6 +30,18 @@ object ModelFiles {
     fun open(context: Context, path: String): InputStream =
         downloaded(context, path)?.inputStream() ?: context.assets.open(path)
 
+    /**
+     * Метка файла для «сменился ли»: скачанный — размер, время и sha256 метки (прежняя версия
+     * годится, пока не скачана новая); в APK — «apk»; нет — null.
+     */
+    fun stamp(context: Context, path: String): String? {
+        downloaded(context, path)?.let { f ->
+            val mark = File(f.path + ".sha256").takeIf { it.isFile }?.readText()?.trim()
+            return "${f.length()}:${f.lastModified()}:$mark"
+        }
+        return if (inApk(context, path)) "apk" else null
+    }
+
     fun text(context: Context, path: String): String = open(context, path).use { String(it.readBytes(), Charsets.UTF_8) }
 
     /** Отображение в память, без копии в куче. */

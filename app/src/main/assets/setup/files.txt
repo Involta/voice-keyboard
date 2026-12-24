@@ -19,6 +19,7 @@ f130587a9cc86749fc77bb9aac393259a4d05acb6bcd5b0486392a19540581b3 1223048 sage/to
 bd05ba8658a199897510cd84cd98ec1424c812259db6e03319c33a5bfcac2b90 1270925 sage/merges.txt https://github.com/Involta/voice-keyboard/releases/download/v1.0/sage-merges.txt -
 
 # Словари подсказок и форм слов
-c23e946539581c34b151cde96847f23716fb9cf9306aa67a05faa58a4a11c6c2 28574675 dict/main_ru.dict https://github.com/Involta/voice-keyboard/releases/download/v1.0/main_ru-v24.dict -
-718bac64c73c10c16073a199402657283d9b64c04188b694f6d3e9b0d85440f4 8442043 dict/morph/ https://github.com/Involta/voice-keyboard/releases/download/v1.0/pymorphy3_dicts_ru-2.4.417150.4580142-py2.py3-none-any.whl pymorphy3_dicts_ru/data/
-c8eea028d77ba807192651b06467d96a3b92c194a6054c664b36079a5f0a78db 2498830 dict/main_en_us.dict https://github.com/Involta/voice-keyboard/releases/download/v1.0/main_en_us-v5.dict -
+c206f2f830605b265e89f67833bd2bdc889e5c7b91b6ce46a31a84a8c5f0115a 28574534 dict/main_ru.dict https://github.com/Involta/voice-keyboard/releases/download/v1.2/main_ru-v25.dict -
+718bac64c73c10c16073a199402657283d9b64c04188b694f6d3e9b0d85440f4 8442043 dict/morph/ https://github.com/Involta/voice-keyboard/releases/download/v1.2/pymorphy3_dicts_ru-2.4.417150.4580142-py2.py3-none-any.whl pymorphy3_dicts_ru/data/
+20f49636b201b941e2a7a6bc1953b05dd7c8244042deb7bda5620232f6d49c31 2498728 dict/main_en_us.dict https://github.com/Involta/voice-keyboard/releases/download/v1.2/main_en_us-v6.dict -
+db97848613712609c98e420dc35af9ecbf06010e7626d2c34e2524987401fee8 35721 dict/terms.txt https://github.com/Involta/voice-keyboard/releases/download/v1.2/terms_dictionary-v1.txt -

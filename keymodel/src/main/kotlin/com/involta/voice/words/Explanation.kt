@@ -26,7 +26,7 @@ data class Explanation(
         fun touchesOnly(typed: String, touches: List<Touch?>?, reason: String): Explanation {
             val all = touches?.takeIf { it.size == typed.length }
             val letters = typed.lowercase().mapIndexed { i, c -> Letter(c, all?.getOrNull(i), emptyList()) }
-            return Explanation(typed, letters, emptyList(), null, Decision(null, listOf(Check(false, reason)), reason), Suggestions.None, touchesOnly = true)
+            return Explanation(typed, letters, emptyList(), null, Decision(null, listOf(Check(false, reason)), reason, listOf(Check(false, reason))), Suggestions.None, touchesOnly = true)
         }
     }
 
@@ -36,7 +36,8 @@ data class Explanation(
     enum class Source { USER, COMPLETION, CORRECTION }
 
     /**
-     * Кандидат: [total] = −[cost] + частота × [Suggester.FREQ_WEIGHT] + [link] + [bonus].
+     * Кандидат: [total] = −[cost] + частота × [Suggester.FREQ_WEIGHT] + [bonus] (связи с
+     * предыдущим словом нет с сборки 315; в старых записях лога она входила в [total]).
      * [cost] — касания в dp: сумма dp букв по спискам касаний и правки ([TouchKeys.EDIT]).
      * Слово из «Словаря» — бонус [Suggester.USER_BONUS], недописанные буквы — в [cost].
      * Дополнение — [Suggester.COMPLETE_DP] за недописанную букву.
@@ -47,7 +48,6 @@ data class Explanation(
         val edits: String,
         val cost: Int,
         val freq: Int,
-        val link: Int,
         val bonus: Int,
         val total: Int,
     )
@@ -55,7 +55,11 @@ data class Explanation(
     /** Условие автозамены: [text] — полностью (лог), [short] — коротко (окно отладки). */
     data class Check(val ok: Boolean, val text: String, val short: String = text)
 
-    /** [autocorrect] — на что пробел заменит слово (null — без автозамены); [rule] — какое правило сработало; [checks] — условия. */
-    data class Decision(val autocorrect: String?, val checks: List<Check>, val rule: String = "")
+    /**
+     * [autocorrect] — на что пробел заменит слово (null — без автозамены); [rule] — какое правило
+     * сработало; [checks] — условия (лог). [why] — условия для окна отладки простыми словами: при
+     * замене — только выполненные, без замены — выполненные и то, из-за чего замены нет (сборка 320).
+     */
+    data class Decision(val autocorrect: String?, val checks: List<Check>, val rule: String = "", val why: List<Check> = emptyList())
 
 }

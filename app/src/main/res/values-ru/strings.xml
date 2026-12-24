@@ -13,6 +13,8 @@
     <!-- Настройки -->
     <string name="settings_autocorrect">Автокоррекция</string>
     <string name="settings_autocorrect_hint">Исправлять опечатки при вводе</string>
+    <string name="settings_music_pause">Музыка на паузу</string>
+    <string name="settings_music_pause_hint">При голосовом наборе\nмузыка ставится на паузу</string>
     <string name="settings_suggest_log">Лог автозамены</string>
     <string name="settings_suggest_log_hint">Исправлено автозаменой или нейросетью: %1$d</string>
     <string name="settings_learned">Исправления</string>

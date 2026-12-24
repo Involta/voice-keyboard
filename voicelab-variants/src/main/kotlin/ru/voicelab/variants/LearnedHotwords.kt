@@ -58,8 +58,11 @@ class LearnedHotwords(
      * системные [system] — без исключённых и без дублей (регистр не важен). Порядок — как для
      * hotwords; для экрана его сортирует [sortedForScreen].
      */
-    @Synchronized fun all(builtin: List<String>, system: List<String>): List<String> =
-        merge(merge(builtin, list), system).filter { it.lowercase() !in excluded }
+    @Synchronized fun all(builtin: List<String>, system: List<String>): List<String> {
+        // Слово пользователя совпало со встроенным — одно, в написании пользователя (на месте встроенного).
+        val mine = list.associateBy { it.trim().lowercase() }
+        return merge(merge(builtin.map { mine[it.trim().lowercase()] ?: it }, list), system).filter { it.lowercase() !in excluded }
+    }
 
     /** Исключено ли слово (удалено пользователем из встроенных или системных). */
     @Synchronized fun isExcluded(word: String): Boolean = word.trim().lowercase() in excluded

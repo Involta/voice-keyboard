@@ -12,7 +12,10 @@ data class Variant(val text: String, val fromWord: Int, val toWord: Int, val kin
 /** Термин и то, как его обычно слышит модель. */
 data class Term(val text: String, val heard: List<String>)
 
-/** Словарь терминов (файл `terms.txt`). Его же термины — hotwords движка. */
+/**
+ * Словарь терминов: файл «словарь терминов» (`terms_dictionary-vN.txt`, с 323 — не в APK, его
+ * скачивает мастер, см. [TermsFile]). Его же термины — hotwords движка.
+ */
 class TermDictionary(val terms: List<Term>) {
 
     val hotwords: List<String> get() = terms.map { it.text }
@@ -51,7 +54,7 @@ class TermDictionary(val terms: List<Term>) {
     companion object {
         /** Формат: `Термин: как слышит, как слышит`; `#` — комментарий. */
         fun parse(text: String): TermDictionary = TermDictionary(
-            text.lineSequence()
+            text.removePrefix("\uFEFF").lineSequence()
                 .map { it.trim() }
                 .filter { it.isNotEmpty() && !it.startsWith("#") }
                 .mapNotNull { line ->
@@ -63,12 +66,8 @@ class TermDictionary(val terms: List<Term>) {
                 }.toList()
         )
 
-        /** Встроенный словарь из ресурсов модуля. */
-        fun default(): TermDictionary {
-            val stream = TermDictionary::class.java.getResourceAsStream("/ru/voicelab/variants/terms.txt")
-                ?: error("terms.txt not found")
-            return parse(stream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-        }
+        /** Пустой словарь: файл терминов ещё не скачан. */
+        val EMPTY = TermDictionary(emptyList())
 
         /** Ключ сравнения: нижний регистр, латиница, только буквы и цифры. */
         fun key(s: String): String {
@@ -162,9 +161,14 @@ class PersonalCorrections(private val store: CorrectionStore) {
  * термины. Учитываются и фразы из двух слов (с соседом слева или справа).
  */
 class VariantEngine(
-    val terms: TermDictionary,
+    /** Словарь терминов на момент вызова: файл может появиться после старта ([TermsFile]). */
+    private val termsOf: () -> TermDictionary,
     val personal: PersonalCorrections
 ) {
+    constructor(terms: TermDictionary, personal: PersonalCorrections) : this({ terms }, personal)
+
+    val terms: TermDictionary get() = termsOf()
+
     fun variants(words: List<String>, index: Int, max: Int = 5): List<Variant> {
         if (index !in words.indices) return emptyList()
         val ranges = buildList {
@@ -186,6 +190,7 @@ class VariantEngine(
             add(Variant(t, r.first, r.second, VariantKind.PERSONAL))
         }
         // Термины: ближайшие первыми; при равенстве — фраза из двух слов (она точнее).
+        val terms = terms
         ranges.flatMap { r -> terms.matchScored(textOf(r)).map { Triple(r, it.first, it.second) } }
             .sortedWith(compareBy({ it.third }, { -(it.first.second - it.first.first) }))
             .forEach { (r, t, _) -> add(Variant(t.text, r.first, r.second, VariantKind.TERM)) }

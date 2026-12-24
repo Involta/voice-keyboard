@@ -41,15 +41,29 @@ class DebugPanelView(
 
     /** Разбор слова; null — слова ещё нет. */
     var explanation: Explanation? = null
-        set(value) { field = value; rebuild() }
+        private set
 
     /** Подсказки ещё не готовы (словарь открывается) или их нет в этом поле. */
     var note: String? = null
-        set(value) { field = value; rebuild() }
+        private set
 
     /** Почему автозамены здесь нет вообще (настройки, адресная строка); null — она есть. */
     var noAutocorrect: String? = null
-        set(value) { field = value; rebuild() }
+        private set
+
+    /** Причина, заметка и разбор — за один раз; не изменились — окно не перестраивается. */
+    fun show(noAutocorrect: String?, note: String?, explanation: Explanation?) {
+        if (noAutocorrect == this.noAutocorrect && note == this.note && explanation == this.explanation) return
+        this.noAutocorrect = noAutocorrect
+        this.note = note
+        this.explanation = explanation
+        rebuild()
+    }
+
+    /** Место над клавиатурой, px ([KeyboardFrame]); null — неизвестно. */
+    var room: Int? = null
+    /** Альбомная: окно — ровно на оставшееся место, при наборе не меняется. */
+    var landscape = false
 
     private var help = false
     private var layout: HelpBlocks? = null
@@ -92,11 +106,11 @@ class DebugPanelView(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val content = if (help) (build(w)?.height ?: 0) + 4 * pad else { buildLines(w); contentHeight }
-        setMeasuredDimension(w, content.toInt().coerceIn((48 * dp).toInt(), maxHeight()))
+        setMeasuredDimension(w, com.involta.voice.keys.DebugHeight.of(room, maxHeight(), landscape))
     }
 
-    private fun rebuild() { layout = null; lines = null; scroll = 0f; requestLayout(); invalidate() }
+    /** Высота окна от содержимого не зависит (сборка 320): перемерять не нужно, только перерисовать. */
+    private fun rebuild() { layout = null; lines = null; scroll = 0f; invalidate() }
 
     /** Справка «Как читать» (белая карточка). */
     private fun build(w: Int): HelpBlocks? {
@@ -147,8 +161,9 @@ class DebugPanelView(
 
     private fun candidateRows(x: Explanation): List<List<Cell>> {
         val head = DebugTable.candidateHeader().map { Cell(it.text, it.x, if (it.left) Align.LEFT else Align.CENTER, BLUE, true) }
-        val rows = DebugTable.candidates(x, autocorrectHere()).map { r ->
-            val color = when { r.winner -> GREEN; r.typed -> GREY; else -> WHITE }
+        // Без строки набранного слова «(набрано)» (сборка 320); лучший — зелёным жирным.
+        val rows = DebugTable.candidates(x, autocorrectHere(), withTyped = false).map { r ->
+            val color = if (r.winner) GREEN else WHITE
             // Числа — центром ровно под центром заголовка столбца (те же доли, что у заголовка).
             DebugTable.candidateCells(r, WORD_CHARS).map { Cell(it.text, it.x, if (it.left) Align.LEFT else Align.CENTER, color, r.winner) }
         }
@@ -226,71 +241,66 @@ class DebugPanelView(
             // Списки букв по касаниям: первая — куда попал палец (жирным), мимо клавиш — жёлтым.
             gap(size * 0.4f)
             cells(listOf(Cell("Буквы по касаниям, dp:", WORD_X, Align.LEFT, BLUE, true)))
-            x!!.letters.forEachIndexed { i, l -> keysLine(out, w, lh, i + 1, l) }
-        }
-        if (x != null && x.touchesOnly) {
-            gap(size * 0.4f)
-            para(x.decision.rule.replaceFirstChar { it.uppercase() }, GREY)
+            val chosen = DebugTable.touches(x!!, autocorrectHere()).map { it.chosen }
+            x.letters.forEachIndexed { i, l -> keysLine(out, w, lh, i + 1, l, chosen.getOrNull(i)) }
         }
         if (x != null && cands != null) {
             gap(size * 0.4f)
             for (r in cands) cells(r)
+        }
+        if (x != null) {
+            // Итог: «Автозамена: да / нет» и условия: ✓ — выполнено, ✕ — из-за чего замены нет.
+            val v = DebugTable.verdict(x, noAutocorrect)
             gap(size * 0.4f)
-            para("Решение: ${DebugTable.decision(x, noAutocorrect)}", BLUE, bold = true)
-            if (x.decision.rule.isNotEmpty()) para("правило: ${x.decision.rule}", GREY)
-            para("пороги касаний: ${x.tuning}", GREY)
-            flowChecks(out, w, lh, x.decision.checks)
+            para(if (v.yes) "Автозамена: да" else "Автозамена: нет", if (v.yes) GREEN else RED, bold = true)
+            for (item in v.items) mark(out, w, lh, size, item.ok, item.text)
         }
         linesWidth = w
         contentHeight = out.sumOf { it.height.toDouble() }.toFloat() + 2 * pad
         return out.also { lines = it }
     }
 
-    /** Строка списка касания [n]: «п 0 · р 20 · а 20»; цифра — она сама: «4 → к 3 · е 4». */
-    private fun keysLine(out: MutableList<Line>, w: Int, lh: Float, n: Int, l: Explanation.Letter) {
-        val color = if (l.miss) ORANGE else WHITE
+    /**
+     * Строка списка касания [n]: «а 0 · в 21 · п 22»; цифра — она сама: «4 → к 3 · е 4». Цвет буквы —
+     * по расстоянию ([DebugTable.dpColor]), выбранная буква [chosen] — жирная (нет её в списке — первая).
+     */
+    private fun keysLine(out: MutableList<Line>, w: Int, lh: Float, n: Int, l: Explanation.Letter, chosen: String?) {
         val head = when {
             l.letter.isDigit() -> "${l.letter} →"
             l.keys.isEmpty() -> l.letter.toString()
             else -> null
         }
-        val first = l.keys.firstOrNull()?.let { "${it.key} ${it.dp}" }
-        val rest = l.keys.drop(1).joinToString("") { " · ${it.key} ${it.dp}" }
+        val bold = l.keys.firstOrNull { it.key.toString() == chosen } ?: l.keys.firstOrNull()
         out.add(Line(lh) { c, top ->
             val base = top + lh / 2 - (mono.descent() + mono.ascent()) / 2
-            val num = paint(false, color).apply { textAlign = Paint.Align.CENTER }
+            val num = paint(false, WHITE).apply { textAlign = Paint.Align.CENTER }
             c.drawText(n.toString(), TOUCH_X[0] * w, base, num)
             num.textAlign = Paint.Align.LEFT
             var at = LIST_X * w
-            if (head != null) { c.drawText(head, at, base, paint(false, color)); at += mono.measureText("$head ") }
-            if (first != null) { val p = paint(true, color); c.drawText(first, at, base, p); at += p.measureText(first) }
-            if (rest.isNotEmpty()) c.drawText(rest, at, base, paint(false, if (l.miss) ORANGE else GREY))
+            if (head != null) { c.drawText(head, at, base, paint(false, WHITE)); at += mono.measureText("$head ") }
+            l.keys.forEachIndexed { i, k ->
+                if (i > 0) { val d = paint(false, GREY); c.drawText(" · ", at, base, d); at += d.measureText(" · ") }
+                val p = paint(k === bold, DebugTable.dpColor(k.dp))
+                val s = "${k.key} ${k.dp}"
+                c.drawText(s, at, base, p)
+                at += p.measureText(s)
+            }
         })
     }
 
-    /** Условия автозамены в строку с переносом: ✓ — зелёным, ✗ — красным. */
-    private fun flowChecks(out: MutableList<Line>, w: Int, lh: Float, checks: List<Explanation.Check>) {
-        val items = checks.map { (if (it.ok) "✓ " else "✗ ") + it.short to (if (it.ok) GREEN else RED) }
-        val space = mono.measureText("  ")
-        var row = ArrayList<Pair<Pair<String, Int>, Float>>()
-        var at = pad
-        fun flush() {
-            if (row.isEmpty()) return
-            val placed = row
-            out.add(Line(lh) { c, top ->
-                val base = top + lh / 2 - (mono.descent() + mono.ascent()) / 2
-                for ((item, x0) in placed) c.drawText(item.first, x0, base, paint(false, item.second))
-            })
-            row = ArrayList()
-            at = pad
-        }
-        for (item in items) {
-            val m = mono.measureText(item.first)
-            if (row.isNotEmpty() && at + m > w - pad) flush()
-            row.add(item to at)
-            at += m + space
-        }
-        flush()
+    /** Условие: «✓ текст» зелёным или «✕ текст» красным, длинное — с переносом под текст. */
+    private fun mark(out: MutableList<Line>, w: Int, lh: Float, size: Float, ok: Boolean, text: String) {
+        val color = if (ok) GREEN else RED
+        val sign = if (ok) "✓" else "✕"
+        val p = TextPaint(paint(false, color))
+        val indent = p.measureText("✓  ")
+        val l = StaticLayout.Builder.obtain(text, 0, text.length, p, (w - 2 * pad - indent).toInt().coerceAtLeast(1)).build()
+        val inset = (lh - size * 1.2f) / 2
+        out.add(Line(l.height + lh - size * 1.2f) { c, top ->
+            val sp = paint(false, color)
+            c.drawText(sign, pad, top + inset - sp.ascent(), sp)
+            c.save(); c.translate(pad + indent, top + inset); l.draw(c); c.restore()
+        })
     }
 
     private fun SpannableStringBuilder.head(s: String, color: Int = BLUE_DARK, size: Float = 1.08f): SpannableStringBuilder {
