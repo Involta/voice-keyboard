@@ -11,7 +11,7 @@
 # Environment:
 #   ASSETS_URL      base URL of the GitHub release with the model, dictionaries and SAGE
 #                   (overrides the assets_url line of the lock files)
-#   VERSION_CODE    versionCode of the APK (default 100); VERSION_NAME (default 1.0)
+#   VERSION_CODE    versionCode of the APK (default 100); VERSION_NAME (default 1.1)
 #   INVOLTA_KEYSTORE, INVOLTA_KEYSTORE_PASSWORD, INVOLTA_KEY_ALIAS, INVOLTA_KEY_PASSWORD
 #                   release signing key; without it the APK is signed with a debug key
 #   JOBS            parallel jobs for the native build (default: by CPU count and memory)
@@ -284,7 +284,7 @@ export GIGAAM_SHERPA_DIR=$SHERPA_OUT
 export VOICELAB_SAGE=$SAGE
 export VOICELAB_EMU=$EMU
 export VERSION_CODE=${VERSION_CODE:-100}
-export VERSION_NAME=${VERSION_NAME:-1.0}
+export VERSION_NAME=${VERSION_NAME:-1.1}
 # gradlew is run through bash: the file is not executable in git.
 GRADLE=(bash "$ROOT/gradlew" --no-daemon --console=plain)
 $OFFLINE && GRADLE+=(--offline)

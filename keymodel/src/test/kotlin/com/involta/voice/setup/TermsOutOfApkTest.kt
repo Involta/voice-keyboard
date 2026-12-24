@@ -7,7 +7,7 @@ import org.junit.Test
 import java.io.File
 import java.security.MessageDigest
 
-/** Сборка 323: словарь терминов — не в APK, а файл мастера (dict/terms.txt) из релиза v1.2. */
+/** Сборка 323: словарь терминов — не в APK, а файл мастера (dict/terms.txt) из релиза v1.1. */
 class TermsOutOfApkTest {
     private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "dictionaries.lock").isFile }
     private val source = File(root, "tools/dict/terms_dictionary-v1.txt")
@@ -28,7 +28,7 @@ class TermsOutOfApkTest {
         val e = SetupManifest.parse(File(root, "app/src/main/assets/setup/files.txt").readText()).entries.first { it.asset == "dict/terms.txt" }
         assertEquals(line[0], e.sha256)
         assertEquals(source.length(), e.size)
-        assertEquals("https://github.com/Involta/voice-keyboard/releases/download/v1.2/terms_dictionary-v1.txt", e.url)
+        assertEquals("https://github.com/Involta/voice-keyboard/releases/download/v1.1/terms_dictionary-v1.txt", e.url)
         assertTrue(File(root, ".gitattributes").readText().contains("tools/dict/terms_dictionary-*.txt text eol=lf"))
     }
 

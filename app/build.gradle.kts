@@ -241,7 +241,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("VERSION_CODE") ?: "100").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "1.0"
+        versionName = System.getenv("VERSION_NAME") ?: "1.1"
         // Движок gigaam-stream (sherpa-onnx) собран только под arm64-v8a; эмулятор — x86_64 без голоса.
         ndk { abiFilters += if (emuBuild) "x86_64" else "arm64-v8a" }
         buildConfigField("boolean", "VOICE_ENGINE", (!emuBuild || emuVoice).toString())

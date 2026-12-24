@@ -11,4 +11,4 @@ c206f2f830605b265e89f67833bd2bdc889e5c7b91b6ce46a31a84a8c5f0115a aosp/main_ru-v2
 db97848613712609c98e420dc35af9ecbf06010e7626d2c34e2524987401fee8 terms/terms_dictionary-v1.txt terms.txt
 # Build download source (build.sh): GitHub release with every file of this lock as an asset named
 # by the file name. ASSETS_URL overrides this line; tools/make-release-assets.sh prepares the files.
-assets_url = https://github.com/Involta/voice-keyboard/releases/download/v1.2
+assets_url = https://github.com/Involta/voice-keyboard/releases/download/v1.1
