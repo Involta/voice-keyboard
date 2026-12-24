@@ -187,9 +187,105 @@ class Suggester(
         // «дом твой» 15 dp). Слово делится у буквы, нажатой рядом с пробелом.
         val spaceAllowed = exact == null && !isUser && !userPrefix && !slang && plain && searched && typed.all { it.isLetter() }
         fun known(w: String) = dict.find(w) != null || user.any { it.equals(w, ignoreCase = true) }
-        val spaceRaw = if (!spaceAllowed) null else SpaceFix.find(typed, model, ::known)
+        // Частота части для деления у пробела: слово «Словаря» пользователя — как очень частое.
+        fun spaceFreq(w: String) = if (user.any { it.equals(w, ignoreCase = true) }) Int.MAX_VALUE
+            else dict.spellings(w).filter { it.word == w }.maxOfOrNull { it.freq } ?: -1
+        val spaceAny = if (!spaceAllowed) null else SpaceFix.find(typed, model, ::known, if (SpaceWords.farOn) ::spaceFreq else null,
+            if (lang == Lang.EN) SpaceWords.splitLessEn else SpaceWords.splitLessRu, if (lang == Lang.EN) SpaceWords.useFreqEn else SpaceWords.useFreqRu)
+        fun suggestFreq(w: String) = dict.spellings(w).filter { it.word == w && it.freq >= 0 && !it.notAWord && !it.offensive }.maxOfOrNull { it.freq } ?: -1
+        val wordsAll = if (!spaceAllowed) null else when (lang) {
+            Lang.RU -> SpaceWords.ru(typed, model, ::suggestFreq)
+            Lang.EN -> SpaceWords.en(typed, model, ::suggestFreq)
+        }
+        // Деление у пробела с редкой частью не прячет частую пару (сборка 327): пара очень частых слов,
+        // которая побеждает замену одним словом, главнее, если её меньшая частота выше.
+        val spaceAnyFreq = spaceAny?.let { SpaceFix.pairFreq(it.text, ::spaceFreq) } ?: -1
+        val spaceBeaten = SpaceWords.farOn && spaceAny != null && wordsAll != null && wordsAll.strong && !wordsAll.text.equals(spaceAny.text, ignoreCase = true) &&
+            taught?.forbidden(typed, wordsAll.text) != true && wordsAll.freq > spaceAnyFreq &&
+            (correction == null || wordsAll.cost < correction.distance || wordsAll.cost == correction.distance && wordsAll.freq > correction.freq)
+        val spaceRaw = spaceAny?.takeIf { !spaceBeaten }
         val spaceFound = spaceRaw?.takeIf { taught?.forbidden(typed, it.text) != true }
-        val space = spaceFound?.takeIf { f -> correction == null || f.cost < correction.distance }
+        // Обычное слово не делится на редкие куски (сборка 328): исправление одним словом намного чаще
+        // меньшей из частей деления — побеждает слово («morbing» → «morning», не «mor ing»).
+        val wordMore = if (lang == Lang.EN) SpaceWords.wordMoreEn else SpaceWords.wordMoreRu
+        val spaceFoundFreq = spaceFound?.let { SpaceFix.pairFreq(it.text, ::spaceFreq) } ?: -1
+        // Или часть деления негодная (короткая не из списка, редкая): «ex use» против «excuse».
+        fun spaceUsable(w: String): Boolean {
+            if (user.any { it.equals(w, ignoreCase = true) }) return true
+            val f = suggestFreq(w.lowercase())
+            val use = if (lang == Lang.EN) SpaceWords.useFreqEn else SpaceWords.useFreqRu
+            return (if (lang == Lang.EN) w.lowercase() in EnSplit.TWO else w.lowercase() in RuSplit.TWO) || w.length >= 3 && f >= use
+        }
+        val spaceWeakPart = spaceFound?.text?.split(' ')?.firstOrNull { !spaceUsable(it) }
+        // Касание в нижней половине буквы над пробелом (сборка 331, [SpaceZone]): пробел там дешёвый, поэтому
+        // деление уступает слитному делению без потерь («amountsblocks» → «amounts blocks», не «amounts locks»)
+        // и опечатке частого слова в одну букву («morbing» → «morning», «cannit» → «cannot»).
+        val zoneSpace = SpaceZone.on && spaceFound != null && model.zone.getOrNull(spaceFound.index) == SpaceZone.Where.LOWER
+        val zoneWords = SpaceZone.on && wordsAll?.zone == true
+        // «␣ после буквы» — все буквы на месте: слитному делению без потерь не уступает.
+        val spaceLoses = zoneSpace && spaceFound!!.kind != SpaceFix.Kind.KEEP
+        val zoneUse = if (lang == Lang.EN) SpaceWords.useFreqEn else SpaceWords.useFreqRu
+        // Слитное деление без потерь — как в правиле 326: буква вместо пробела побеждает, только если его части
+        // в сумме реже хотя бы на [SpaceWords.RU_SPLIT_LESS] / [SpaceWords.EN_SPLIT_LESS] («скором буду» → «скоро буду»).
+        fun keptFor(text: String): String? {
+            fun usable(w: String, f: Int) = f >= 0 && ((if (lang == Lang.EN) w in EnSplit.TWO else w in RuSplit.TWO) || w.length >= 3 && f >= zoneUse)
+            val less = if (lang == Lang.EN) SpaceWords.splitLessEn else SpaceWords.splitLessRu
+            val parts = text.lowercase().split(' ')
+            val spaceSum = if (parts.size != 2) -1 else parts.sumOf { maxOf(suggestFreq(it), 0) }
+            val low = typed.lowercase()
+            return (1..low.length - 1).firstNotNullOfOrNull { k ->
+                val a = low.substring(0, k); val b = low.substring(k)
+                val fa = suggestFreq(a); val fb = suggestFreq(b)
+                if (usable(a, fa) && usable(b, fb) && spaceSum - (fa + fb) < less) "$a $b" else null
+            }
+        }
+        val spaceKept = if (spaceLoses) keptFor(spaceFound!!.text) else null
+        val wordsKept = if (zoneWords) keptFor(wordsAll!!.text) else null
+        val zoneKept = spaceKept ?: wordsKept
+        // Опечатка — на соседней клавише («cannit» → «cannot»: «i» рядом с «o»; «т» и «о» далеко).
+        val zoneTypo = (zoneSpace || zoneWords) && correction != null && correction.freq >= zoneUse && !correction.word.contains(' ') &&
+            SpaceZone.oneEdit(typed.lowercase(), correction.word.lowercase(), keys())
+        // Опечатка соседнего ряда («qctor» → «actor», сборка 319) — тоже опечатка в одну букву.
+        val zoneRow: String? = if (!(zoneSpace || zoneWords) || zoneTypo || exact != null || isUser || userPrefix || slang || shortDigit) null else when (lang) {
+            Lang.RU -> RuRowFix.decide(typed, touches, keys(), dict::spellings)?.takeIf { (it.freq ?: 0) >= zoneUse }?.word
+            Lang.EN -> EnRowFix.decide(typed, touches, keys(), dict::spellings)?.takeIf { (it.freq ?: 0) >= zoneUse }?.word
+            else -> null
+        }
+        // В зоне пробел дешёвый, поэтому части деления — только употребимые («vibing» — не «vi ing»).
+        val zoneWeak = zoneSpace && spaceWeakPart != null
+        // «␣ после буквы» (все буквы на месте, «дом твой») опечатке не уступает — только негодной части («qc tor»).
+        val spaceYields = zoneSpace && (spaceKept != null || zoneWeak || spaceLoses && (zoneTypo || zoneRow != null))
+        val wordsYields = zoneWords && (wordsKept != null || zoneTypo || zoneRow != null)
+        val zoneYields = spaceYields || wordsYields
+        val wordOverSpace = SpaceWords.on328 && spaceFound != null && correction != null &&
+            (correction.freq - spaceFoundFreq >= wordMore || spaceWeakPart != null)
+        val spaceOld = spaceFound?.takeIf { f -> !wordOverSpace && !spaceYields && (correction == null || f.cost < correction.distance) }
+        // Буква вместо пробела у очень частых слов (сборка 325): касание дальше от пробела (до
+        // середины буквы) или с заменой соседней буквы в части — «уакидела» → «как дела» ([SpaceWords]).
+        // Побеждает более дешёвое по касаниям; поровну — деление, если меньшая частота частей выше частоты слова.
+        val wordsRaw = if (spaceRaw != null) null else wordsAll
+        // Слитное деление без потерь (все буквы на месте, части есть в словаре и употребимые) дешевле
+        // дальней замены: пара с заменой на соседнюю клавишу ему уступает («большимиболен» — не «большим более»).
+        val keptSplit: String? = if (wordsRaw?.far != true) null else {
+            val use = if (lang == Lang.EN) SpaceWords.useFreqEn else SpaceWords.useFreqRu
+            fun two(w: String) = if (lang == Lang.EN) w in EnSplit.TWO else w in RuSplit.TWO
+            fun usable(w: String, f: Int) = f >= 0 && (two(w) || w.length >= 3 && f >= use)
+            val low = typed.lowercase()
+            (2..low.length - 2).firstNotNullOfOrNull { k ->
+                val a = low.substring(0, k); val b = low.substring(k)
+                if (usable(a, suggestFreq(a)) && usable(b, suggestFreq(b))) "$a $b" else null
+            }
+        }
+        val wordsFound = wordsRaw?.takeIf { taught?.forbidden(typed, it.text) != true && !wordsYields }
+        // Части очень частые — спорит с заменой одним словом; иначе ставится, только если другой замены нет ([weakWords]).
+        // Сборка 332: деление в зоне у пробела (пробел + соседняя буква — две ошибки) побеждает слово, где тоже
+        // две ошибки и больше («уакидела» → «как дела», не «увидела»), даже если по касаниям дороже.
+        val zoneTwo = wordsFound != null && wordsFound.zone && wordsFound.subs.isNotEmpty() && correction != null &&
+            !SpaceZone.oneEdit(typed.lowercase(), correction.word.lowercase())
+        val wordsWin = wordsFound != null && wordsFound.strong && keptSplit == null && (correction == null || wordsFound.cost < correction.distance ||
+            wordsFound.cost == correction.distance && wordsFound.freq > correction.freq || zoneTwo)
+        val spaceWords = wordsFound?.takeIf { wordsWin }
+        val space = spaceOld ?: spaceWords?.asSpaceFix()
         // Двухбуквенное слово не из словаря: замена на частое слово только у края клавиши ([RuTwoLetter]).
         val ruAllowed = lang == Lang.RU && (exact == null || RuTwoLetter.abbreviation(typed, exact)) && !isUser && !userPrefix && RuTwoLetter.applies(typed)
         val ruTwo = if (!ruAllowed) null else RuTwoLetter.decide(typed, model, keys(), dict::find)?.let {
@@ -270,19 +366,74 @@ class Suggester(
         val hyphen = split != null && oneWord != null && oneWord.first.equals("${split.a}-${split.b}", ignoreCase = true)
         val splitWins = splitText != null && !otherRule && split != null && (split.one || oneWord == null || hyphen ||
             split.strong && oneWord.second < minOf(split.freqA, split.freqB) - split.less && (split.link || oneWord.second < split.rivalRare))
-        val auto = if (splitWins) splitText else autoKeep
-        val bySpace = splitWins || caseFix == null && contraction == null && space != null
+        val auto0 = if (splitWins) splitText else autoKeep
+        // Деление у слов словаря, не очень частых (сборка 326): только если другой замены нет.
+        // Соперник — деление слитных слов, где сохранены все буквы («будут ждать» из «будутждать»): оно
+        // главнее, если обе его части употребимые; буква вместо пробела побеждает, только если части
+        // слитного деления в сумме реже хотя бы на [SpaceWords.RU_SPLIT_LESS] («скором буду» → «скоро буду»).
+        val splitLess = if (lang == Lang.EN) SpaceWords.splitLessEn else SpaceWords.splitLessRu
+        val splitUse = if (lang == Lang.EN) SpaceWords.useFreqEn else SpaceWords.useFreqRu
+        fun usablePart(w: String, f: Int) = (if (lang == Lang.EN) w in EnSplit.TWO else w in RuSplit.TWO) || w.length >= 3 && f >= splitUse
+        val splitRival = splitWins && autoKeep == null && split != null && !split.one && wordsFound != null &&
+            (!usablePart(split.a, split.freqA) || !usablePart(split.b, split.freqB) ||
+                (wordsFound.freqFirst - split.freqA) + (wordsFound.freqSecond - split.freqB) >= splitLess)
+        val weakWords = wordsFound?.takeIf { SpaceWords.weakOn && !it.strong && it.usable && (!it.far || SpaceWords.on328 && keptSplit == null) && (auto0 == null || splitRival) }
+        val autoAny = (if (splitRival && weakWords != null) null else auto0) ?: weakWords?.text
+        // Слово заблокировано (дважды отменили его исправление, сборка 329): не исправляется ни на что,
+        // варианты — только в подсказках.
+        val blockedWord = taught?.blocked(typed) == true
+        val auto = if (blockedWord) null else autoAny
+        /** Почему деление у частых слов выиграло или проиграло (окно отладки). */
+        fun wordsVerdict(w: SpaceWords.Fix): String {
+            val c = correction
+            val cw = c?.let { "«${matchCase(it.word, typed)}»" }
+            val other = auto?.takeIf { !it.equals(w.text, ignoreCase = true) }
+            return when {
+                wordsFound == null -> "это деление вы отменяли — не ставить"
+                !w.strong && weakWords != null && splitRival -> "слитно «${split?.text}» — части реже (${split?.freqA}, ${split?.freqB}): ставим"
+                !w.strong && split != null && splitWins && auto?.equals(split.text, ignoreCase = true) == true ->
+                    "слитно «${split.text}» — все буквы на месте, части употребимые (${split.freqA}, ${split.freqB}) — оставили в подсказках"
+                !w.strong && weakWords != null -> "другого слова нет — ставим"
+                !w.strong && w.far && !SpaceWords.on328 -> "замена на соседнюю клавишу, а части не очень частые — только в подсказках"
+                !w.strong && !w.usable -> "часть «${w.rare}» редкая — только в подсказках"
+                !w.strong && other != null -> "есть «$other» — оставили в подсказках"
+                !w.strong -> "не ставим"
+                keptSplit != null -> "слитно «$keptSplit» — все буквы на месте, без замены соседней клавиши — оставили в подсказках"
+                c == null -> "замены одним словом нет — выиграло"
+                w.cost < c.distance -> "$cw одним словом дороже: ${c.distance} dp — выиграло"
+                zoneTwo -> "у $cw тоже две ошибки (${c.distance} dp), касание в нижней половине «${w.letter}» — мог быть пробел — выиграло"
+                wordsWin -> "по касаниям поровну с $cw (${c.distance} dp), част ${w.freq} > ${c.freq} — выиграло"
+                w.cost == c.distance -> "по касаниям поровну с $cw (${c.distance} dp), но част ${w.freq} ≤ ${c.freq} — проиграло, осталось в подсказках"
+                else -> "$cw одним словом дешевле: ${c.distance} < ${w.cost} dp — проиграло, осталось в подсказках"
+            }
+        }
+        // Найденное деление пробелом, не ставшее заменой (дороже, отменено), — всегда в подсказках.
+        // В зоне у пробела ([SpaceZone]) — и другое прочтение («будут ждать» — заменой, «буду ждать» — в подсказках).
+        val spaceHint = listOfNotNull(spaceRaw?.text ?: wordsRaw?.text, spaceRaw?.other?.let { matchCase(it, typed) })
+            .firstOrNull { h -> auto == null || !h.equals(auto, ignoreCase = true) }
+        val bySpace = !blockedWord && (splitWins || weakWords != null || caseFix == null && contraction == null && space != null)
+        // У заблокированного слова несостоявшаяся замена — в подсказках.
+        // У заблокированного слова — и отменённые вами замены (их правила уже отбросили).
+        val blockedHints = if (!blockedWord) emptyList() else
+            (listOfNotNull(autoAny) + taught!!.forbiddenWords(typed).map { matchCase(it, typed) }).distinctBy { it.lowercase() }
+        val extra = listOfNotNull(spaceHint) + blockedHints.filter { a -> !a.equals(spaceHint, ignoreCase = true) &&
+            !a.equals(typed, ignoreCase = true) && ranked.take(1).none { r -> r.equals(a, ignoreCase = true) } }
         val result = if (auto != null) {
             val rest = ranked.filter { !it.equals(auto, ignoreCase = true) && !it.equals(typed, ignoreCase = true) }
-            Suggestions(typed, auto, rest.firstOrNull(), auto, bySpace = bySpace)
-        } else arrange(ranked, null)
+            Suggestions(typed, auto, spaceHint ?: rest.firstOrNull(), auto, bySpace = bySpace)
+        } else arrange(if (extra.isEmpty()) ranked else ranked.take(1) + extra + ranked.drop(1).filter { r -> extra.none { it.equals(r, ignoreCase = true) } }, null)
         if (details == null) return result to null
 
         // ---- разбор для отладки ----
         val ordered = order.take(Explanation.MAX_CANDIDATES).map { details.getValue(it.key).let { c -> c.copy(word = matchCase(c.word, typed)) } }
         // Деление пробелом — первой строкой: место деления и цена касания до пробела.
-        val candidates0 = space?.let { f -> listOf(Explanation.Candidate(f.text, Explanation.Source.CORRECTION, f.label, f.cost, 0, 0, -f.cost)) + ordered }
-            ?.take(Explanation.MAX_CANDIDATES) ?: ordered
+        // Деление у частых слов ([SpaceWords]) — всегда, даже проигравшее: касания, част — меньшая из частей, итог.
+        val spaceCandidate = when {
+            spaceRaw != null -> Explanation.Candidate(spaceRaw.text, Explanation.Source.CORRECTION, spaceRaw.label, spaceRaw.cost, 0, 0, -spaceRaw.cost)
+            wordsRaw != null -> Explanation.Candidate(wordsRaw.text, Explanation.Source.CORRECTION, wordsRaw.label, wordsRaw.cost, wordsRaw.freq, 0, total(wordsRaw.cost, wordsRaw.freq, wordsRaw.text))
+            else -> null
+        }
+        val candidates0 = spaceCandidate?.let { c -> (listOf(c) + ordered.filter { !it.word.equals(c.word, ignoreCase = true) }).take(Explanation.MAX_CANDIDATES) } ?: ordered
         // Деление слитных слов — первой строкой: частота — у более редкой части.
         val candidates = if (splitText == null || split == null) candidates0 else {
             val f = if (split.one) split.freqB else minOf(split.freqA, split.freqB)
@@ -356,14 +507,41 @@ class Suggester(
                     checks.add(Explanation.Check(sc >= scoreMin, "итог $sc ${if (sc >= scoreMin) "≥" else "<"} $scoreMin", "итог $sc ${if (sc >= scoreMin) "≥" else "<"} $scoreMin"))
                 }
             }
-            if (spaceAllowed) SpaceFix.check(typed, model, spaceFound, correction?.let { matchCase(it.word, typed) to it.distance })?.let { checks.add(it) }
+            if (spaceBeaten && spaceAny != null) checks.add(Explanation.Check(false,
+                "«${spaceAny.text}» у пробела: меньшая частота частей $spaceAnyFreq < ${wordsAll!!.freq} у «${wordsAll.text}» — частая пара главнее",
+                "${SpaceFix.MARK} «${spaceAny.text}» реже"))
+            else if (wordOverSpace && spaceFound != null && correction != null) checks.add(Explanation.Check(false,
+                "«${spaceFound.text}» у пробела: меньшая из частей — част $spaceFoundFreq, а «${matchCase(correction.word, typed)}» одним словом — " +
+                    "${correction.freq}" + (if (correction.freq - spaceFoundFreq >= wordMore) ", чаще на ${correction.freq - spaceFoundFreq} ≥ $wordMore" else ", часть «$spaceWeakPart» негодная (нужно от 3 букв и част от 60 или короткое из списка)") +
+                    " — ставим слово, не режем на редкие куски",
+                "${SpaceFix.MARK} реже «${matchCase(correction.word, typed)}»"))
+            else if (spaceYields || wordsYields && spaceRaw == null) {
+                val c = (if (spaceYields) spaceFound!!.letter else wordsAll!!.letter)
+                checks.add(Explanation.Check(false, "касание в нижней половине «$c» — мог быть пробел, но " +
+                    when {
+                        zoneTypo -> "«${matchCase(correction!!.word, typed)}» — опечатка в одну букву частого слова — ставим слово"
+                        zoneRow != null -> "«${matchCase(zoneRow, typed)}» — опечатка в одну букву (соседний ряд) — ставим слово"
+                        zoneKept != null -> "слитно «$zoneKept» — все буквы на месте — не теряем букву"
+                        else -> "часть «$spaceWeakPart» негодная (нужно от 3 букв и част от 60 или короткое из списка) — не делим"
+                    }, "${SpaceFix.MARK} низ «$c»: не делим"))
+            }
+            else if (spaceAllowed) SpaceFix.check(typed, model, spaceFound, correction?.let { matchCase(it.word, typed) to it.distance })?.let { checks.add(it) }
+            if (!wordsYields) wordsAll?.takeIf { spaceRaw == null }?.let { w -> checks.add(Explanation.Check(spaceWords != null || weakWords != null,
+                "${w.lines().joinToString("; ")} → «${w.text}», касания ${w.cost} dp: ${wordsVerdict(w)}",
+                "${SpaceFix.MARK} ${if (w.strong) "частые" else "слова"} ${w.cost} dp${if (spaceWords != null || weakWords != null) "" else ": нет"}")) }
             row?.let { r ->
                 val forbidden = r.word != null && rowWord == null
                 checks.add(if (forbidden) Explanation.Check(false, "соседний ряд: «${r.word}» — замена отменена вами раньше", "соседний ряд: отменено")
                     else Explanation.Check(r.word != null, r.text, r.short))
             }
             rule = when {
-                space != null -> "буква вместо пробела: ${space.label}, ${space.cost} ≤ ${t.spaceMax} dp до пробела, обе части в словаре"
+                // Сборка 334: в зоне у пробела ([SpaceZone]) — «нижняя половина буквы», замена — «соседняя клавиша».
+                weakWords != null -> "буква вместо пробела: ${weakWords.label}, ${spaceWhere(weakWords.zone, "пробел ≤ ${weakWords.maxDp} dp")}" +
+                    "${if (weakWords.subs.isNotEmpty()) ", одна буква — соседняя клавиша" else ""}, части в словаре, другой замены нет"
+                spaceWords != null -> "буква вместо пробела у частых слов: ${spaceWords.label}, ${spaceWhere(spaceWords.zone, "пробел ≤ ${spaceWords.maxDp} dp")}" +
+                    "${if (spaceWords.subs.isNotEmpty()) ", одна буква — соседняя клавиша" else ""}, обе части очень частые"
+                space != null -> "буква вместо пробела: ${space.label}, " +
+                    "${spaceWhere(model.zone.getOrNull(space.index) == SpaceZone.Where.LOWER, "${space.cost} ≤ ${t.spaceMax} dp до пробела")}, обе части в словаре"
                 autoOld == null && rowWord != null -> "клавиша соседнего ряда: одна буква, вариант единственный, част ≥ ${RuRowFix.MIN_FREQ}"
                 auto != null -> "нет в словаре, касания ≤ $autoMax dp, итог ≥ $scoreMin"
                 else -> "только подсказки"
@@ -421,7 +599,10 @@ class Suggester(
             checks.add(if (contraction != null) Explanation.Check(true, "«$w»: сокращение без апострофа, набранного нет в словаре", "сокращение")
                 else Explanation.Check(false, "«$w»: набранное — тоже слово, сокращение только в подсказках", "сокращение — подсказка"))
         }
+        if (blockedWord) checks.add(0, Explanation.Check(false, "вы дважды отменили исправление этого слова — не исправляется" +
+            (autoAny?.let { ", «$it» — только в подсказках" } ?: ""), "запрещено вами"))
         val finalRule = when {
+            blockedWord && !isUser -> "вы дважды отменили исправление этого слова — только подсказки"
             enFix != null -> rule
             caseFix != null -> "регистр по словарю: «$caseFix»"
             contraction != null -> "сокращение без апострофа: «$contraction»"
@@ -431,6 +612,8 @@ class Suggester(
         val why = ArrayList<Explanation.Check>()
         fun ok(s: String) { why.add(Explanation.Check(true, s)) }
         fun no(s: String) { why.add(Explanation.Check(false, s)) }
+        if (blockedWord) no("вы дважды отменили исправление этого слова: клавиатура его не исправляет" +
+            (autoAny?.let { " (было бы «$it» — оставили в подсказках)" } ?: "") + "; снять — удалить строку в «Исправлениях»")
         val letterN = typed.count { it.isLetter() }
         fun notInDict() = ok("слова «$lower» нет в словарях")
         fun lettersOk() = ok("букв $letterN, нужно от 3")
@@ -484,7 +667,7 @@ class Suggester(
         }
         if (auto != null) {
             when {
-                splitWins -> splitWhy()
+                splitWins && !(splitRival && weakWords != null) -> splitWhy()
                 enFix != null -> {
                     if (exact != null) ok("«${exact.word}» в словаре только заглавными, а набрано строчными") else notInDict()
                     twoResult?.let { ok(twoLine(it)) }
@@ -494,6 +677,16 @@ class Suggester(
                     ok("строчное «$lower» редкое: до ${EnglishRules.CASE_LOW_MAX}, разница от ${EnglishRules.CASE_MORE}")
                 }
                 contraction != null -> { notInDict(); ok("есть «$contraction»: не хватает апострофа") }
+                weakWords != null -> {
+                    notInDict()
+                    weakWords.lines().forEach { ok(it) }
+                    ok("«${weakWords.text}», касания ${weakWords.cost} dp: ${wordsVerdict(weakWords)}")
+                }
+                spaceWords != null -> {
+                    notInDict()
+                    spaceWords.lines().forEach { ok(it) }
+                    ok("«${spaceWords.text}», касания ${spaceWords.cost} dp: ${wordsVerdict(spaceWords)}")
+                }
                 space != null -> {
                     notInDict()
                     ok("буква вместо пробела: касание ${space.cost} dp от пробела, можно до ${t.spaceMax}")
@@ -516,6 +709,7 @@ class Suggester(
                     if (top != null && unknownBest != null && top.word != unknownBest.word && correction.word == unknownBest.word)
                         ok("редкое «${matchCase(top.word, typed)}» уступило частому: по касаниям почти так же")
                     if (lastNeighbour(typed, correction.word, model)) ok("последняя буква — соседняя клавиша: −${t.lastNeighbour} dp")
+                    wordsRaw?.let { no("деление «${it.text}», касания ${it.cost} dp: ${wordsVerdict(it)}") }
                 }
                 correction != null && exact != null && knownFix != null -> {
                     if (plain) lettersOk()
@@ -581,6 +775,7 @@ class Suggester(
                         else -> { ok("касания: ${best.distance} dp, можно до $autoMax"); no("итог ${score(best)}, нужно от $scoreMin") }
                     }
                     if (spaceRaw != null && spaceFound == null) undone(spaceRaw.text)
+                    wordsRaw?.let { no("деление «${it.text}», касания ${it.cost} dp: ${wordsVerdict(it)}") }
                     row?.let { rowNo(it) }
                     splitNo()
                 }
@@ -626,10 +821,15 @@ class Suggester(
     /** Списки букв по касаниям (касания — только если известны для всего слова). */
     private fun letters(typed: String, touches: List<Touch?>?, model: TouchKeys): List<Explanation.Letter> {
         val all = touches?.takeIf { it.size == typed.length }
-        // Пробел рядом — соседом «␣» с ценой (dp от касания до клавиши пробела).
+        // Пробел рядом — соседом «␣» с ценой (dp от касания до клавиши пробела), по порядку dp вместе с
+        // буквами (сборка 333): «и 0 · ␣ 10 · т 19»; при равной цене буква раньше. Порядок букв — как был.
         return typed.lowercase().mapIndexed { i, c ->
             val s = model.space.getOrNull(i) ?: TouchKeys.NO
-            val keys = if (s <= model.tuning.reachDp) model.lists[i] + KeyCost(SpaceFix.MARK, s) else model.lists[i]
+            val list = model.lists[i]
+            val keys = if (s > model.tuning.reachDp) list else {
+                val at = list.indexOfFirst { it.dp > s }.let { if (it < 0) list.size else it }
+                list.take(at) + KeyCost(SpaceFix.MARK, s) + list.drop(at)
+            }
             Explanation.Letter(c, all?.getOrNull(i), keys, model.miss[i])
         }
     }
@@ -686,6 +886,9 @@ class Suggester(
     private class TwoLetter(val word: String?, val fix: Boolean, val text: String, val short: String, val hints: List<String>, val maxDp: Int, val maxDpRow: Int)
 
     /** Лучшее — в середине, второе — слева, третье — справа. */
+    /** Где касание у пробела для строки «правило»: в зоне — «нижняя половина буквы», иначе [dp]. */
+    private fun spaceWhere(zone: Boolean, dp: String): String = if (zone) "нижняя половина буквы" else dp
+
     private fun arrange(words: List<String>, auto: String?): Suggestions =
         Suggestions(words.getOrNull(1), words.getOrNull(0), words.getOrNull(2), auto)
 

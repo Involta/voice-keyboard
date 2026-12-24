@@ -47,6 +47,14 @@ data class TouchTuning(
     val digitDp: Int,
     /** [SpaceFix]: буква вместо пробела. */
     val spaceMax: Int,
+    /** [SpaceWords]: буква вместо пробела у очень частых слов — русская и английская раскладка, замена буквы в части. */
+    val ruSpaceWordsMax: Int = SpaceWords.RU_MAX_DP,
+    val enSpaceWordsMax: Int = SpaceWords.EN_MAX_DP,
+    val spaceSubDp: Int = SpaceWords.SUB_DP,
+    val ruSpaceFarDp: Int = SpaceWords.RU_FAR_DP,
+    val ruSpaceZoneDp: Int = SpaceZone.RU_DP,
+    val enSpaceZoneDp: Int = SpaceZone.EN_DP,
+    val enSpaceFarDp: Int = SpaceWords.EN_FAR_DP,
 ) {
     /** Набор для двухбуквенного правила языка: свой ряд, соседний, спорно. */
     fun twoMax(en: Boolean) = if (en) enTwoMax else ruTwoMax

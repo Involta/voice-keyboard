@@ -180,10 +180,12 @@ class SettingsActivity : ComponentActivity() {
                             dictionary.value = false
                         }
                     } else if (p == Page.LEARNED) {
-                        val store = { com.involta.voice.ime.LearnedStore.of(this, com.involta.voice.keys.Lang.RU) }
-                        LearnedScreen({ store()?.items().orEmpty() },
-                            { item -> store()?.remove(item); com.involta.voice.ime.LearnedStore.save(this, com.involta.voice.keys.Lang.RU) },
-                            { store()?.clear(); com.involta.voice.ime.LearnedStore.save(this, com.involta.voice.keys.Lang.RU) }) { learned.value = false }
+                        // Один общий список RU и EN, новые сверху (сборка 330): хранилища раздельные.
+                        val langs = com.involta.voice.ime.LearnedStore.LANGS
+                        val store = { l: com.involta.voice.keys.Lang -> com.involta.voice.ime.LearnedStore.of(this, l) }
+                        LearnedScreen({ com.involta.voice.words.Learned.merged(langs.mapNotNull { store(it) }) },
+                            { row -> store(row.lang)?.remove(row); com.involta.voice.ime.LearnedStore.save(this, row.lang) },
+                            { langs.forEach { l -> store(l)?.clear(); com.involta.voice.ime.LearnedStore.save(this, l) } }) { learned.value = false }
                     } else if (p == Page.LOG) {
                         SuggestLogScreen({ SuggestLogStore.lines(this) }, { SuggestLogStore.remove(this, it) }, { SuggestLogStore.clear(this) }) { suggestLog.value = false }
                     } else Screen()

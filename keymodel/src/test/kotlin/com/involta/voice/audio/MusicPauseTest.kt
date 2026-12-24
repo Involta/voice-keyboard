@@ -139,9 +139,9 @@ class MusicPauseTest {
     fun strings() {
         fun str(dir: String, name: String) = Regex("<string name=\"$name\">([^<]*)</string>").find(java.io.File(app, "res/$dir/strings.xml").readText())!!.groupValues[1]
         assertEquals("Музыка на паузу", str("values-ru", "settings_music_pause"))
-        assertEquals("При голосовом наборе\\nмузыка ставится на паузу", str("values-ru", "settings_music_pause_hint"))
+        assertEquals("При голосовом вводе\\nмузыка ставится на паузу", str("values-ru", "settings_music_pause_hint"))
         assertEquals("Pause music", str("values", "settings_music_pause"))
-        assertEquals("Pauses music while you dictate", str("values", "settings_music_pause_hint"))
+        assertEquals("Pauses music during voice input", str("values", "settings_music_pause_hint"))
     }
 
     @Test

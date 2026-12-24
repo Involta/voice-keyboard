@@ -172,7 +172,8 @@ class LearnedTest {
         assertFalse(Learned.allowed(Lang.RU, text.copy(uri = true)))
         assertFalse(Learned.allowed(Lang.RU, text.copy(plainText = false)))
         assertFalse(Learned.allowed(Lang.RU, text.copy(noSuggestions = true)))
-        assertFalse(Learned.allowed(Lang.EN, text))
+        // С 330 учимся и в английской раскладке (EnLearnedTest).
+        assertTrue(Learned.allowed(Lang.EN, text))
         assertTrue(Learned.allowed(Lang.RU, text))
     }
 
@@ -201,7 +202,7 @@ class LearnedHelpTest {
         assertEquals(listOf(
             "Как клавиатура учится",
             "• Отменили одно и то же исправление дважды — клавиатура запомнит ваше слово и больше его не тронет.",
-            "• Отменить замену: ⌫ сразу после неё (в альбомной — ещё свайп влево).",
+            "• Отменить замену: свайп влево по клавиатуре — до неё или сразу после.",
             "• Выбрали слово в подсказках — клавиатура запомнит, что вы имели в виду, и в следующий раз исправит сама.",
             "• Написали новое слово ${Learned.MIN_COUNT} раза — оно станет вашим.",
             "Пароли и адреса не запоминаются. Свайп влево — удалить.",

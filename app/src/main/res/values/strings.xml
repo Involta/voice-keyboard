@@ -15,9 +15,9 @@
     <string name="swipe_left_to_delete">Swipe left on a row to delete</string>
     <!-- Настройки -->
     <string name="settings_autocorrect">Autocorrect</string>
-    <string name="settings_autocorrect_hint">Fix typos as you type</string>
+    <string name="settings_autocorrect_hint">Fix typos as you type.\nSwipe left to undo</string>
     <string name="settings_music_pause">Pause music</string>
-    <string name="settings_music_pause_hint">Pauses music while you dictate</string>
+    <string name="settings_music_pause_hint">Pauses music during voice input</string>
     <string name="settings_suggest_log">Autocorrect log</string>
     <string name="settings_suggest_log_hint">Fixed by autocorrect or AI: %1$d</string>
     <string name="settings_learned">Corrections</string>
@@ -30,7 +30,7 @@
     <string name="theme_white">Light</string>
     <string name="theme_black">Dark</string>
     <string name="theme_system">System</string>
-    <string name="settings_debug_hint">Swipe left on the keyboard for debug mode</string>
+    <string name="settings_debug_hint">Swipe right on the keyboard for debug mode</string>
     <string name="settings_probe">Try it</string>
     <string name="settings_probe_hint">Type something to test</string>
     <string name="settings_version">Version %1$s</string>
@@ -60,7 +60,7 @@
     <string name="wizard_select_text">In the list that opens, choose %1$s. It will become your default keyboard.</string>
     <string name="wizard_select_button">Choose Involta Voice Keyboard</string>
     <string name="wizard_mic_title">Allow the microphone</string>
-    <string name="wizard_mic_text">It’s needed for dictation. Speech is recognized right on your phone and never leaves it.</string>
+    <string name="wizard_mic_text">It’s needed for voice input. Speech is recognized right on your phone and never leaves it.</string>
     <string name="wizard_mic_button">Allow Microphone</string>
     <string name="wizard_download_title">Downloading model and dictionaries</string>
     <string name="wizard_download_text">Downloaded once, then everything works offline.</string>
@@ -114,6 +114,8 @@
     <string name="learned_own_done">You typed “%2$s” %1$s without correction. Now the keyboard treats it as your word and won’t correct it.</string>
     <string name="learned_own_progress">You typed “%2$s” %1$s without correction. Type it %3$s and the keyboard will stop correcting it.</string>
     <string name="learned_forbidden">You undid the correction of “%1$s” to “%2$s” twice. The keyboard no longer makes it.</string>
+    <string name="learned_blocked">You undid the correction of “%1$s” twice. The keyboard no longer corrects it. To have it corrected again, swipe the row left to delete it.</string>
+    <string name="learned_blocked_icon">Not corrected</string>
     <string name="learned_undone">You undid the correction of “%1$s” to “%2$s”. Undo it once more and the keyboard will stop making it.</string>
     <string name="learned_accepted_done">You accepted the correction of “%2$s” to “%3$s” %1$s. Now the keyboard suggests it more readily.</string>
     <string name="learned_accepted_progress">You accepted the correction of “%2$s” to “%3$s” %1$s. After %4$d times the keyboard will suggest it more readily.</string>

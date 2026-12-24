@@ -101,9 +101,13 @@ class AppStringsTest {
                 LearnedExplain.Kind.UNDONE -> s("learned_undone").format(i.typed, i.word)
                 LearnedExplain.Kind.ACCEPTED_DONE -> s("learned_accepted_done").format(times(i.count), i.typed, i.word)
                 LearnedExplain.Kind.ACCEPTED_PROGRESS -> s("learned_accepted_progress").format(times(i.count), i.typed, i.word, Learned.MIN_COUNT)
+                LearnedExplain.Kind.BLOCKED -> error("строка записи не бывает заблокированной")
             }
             assertEquals(LearnedExplain.text(i), text)
         }
-        assertEquals(LearnedExplain.Kind.entries.toSet(), cases.map { LearnedExplain.kind(it) }.toSet())
+        // Заблокированное слово — строкой экрана (сборка 329).
+        val row = Learned.Row(item("скипнуть", forbidden = true), blocked = true)
+        assertEquals(LearnedExplain.text(row), s("learned_blocked").format(row.typed))
+        assertEquals(LearnedExplain.Kind.entries.toSet(), cases.map { LearnedExplain.kind(it) }.toSet() + LearnedExplain.kind(row))
     }
 }

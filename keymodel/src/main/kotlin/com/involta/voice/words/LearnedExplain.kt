@@ -6,10 +6,19 @@ package com.involta.voice.words
  */
 object LearnedExplain {
     /** Заголовок окна: «набрал → итог» или своё слово. */
-    fun title(item: Learned.Item): String = if (item.own) item.typed else "${item.typed} → ${item.word}"
+    fun title(item: Learned.Item): String = if (item.own) item.typedText else "${item.typedText} → ${item.wordText}"
+
+    /** Заголовок строки: у заблокированного слова — только слово (знак «запрещено» рисует экран), иначе как [title]. */
+    fun title(row: Learned.Row): String = if (row.blocked) row.item.typedText else title(row.item)
+
+    fun kind(row: Learned.Row): Kind = if (row.blocked) Kind.BLOCKED else kind(row.item)
+
+    fun text(row: Learned.Row): String = if (row.blocked)
+        "Вы дважды отменили исправление слова «${row.item.typedText}». Клавиатура его больше не исправляет. Чтобы снова исправляла, удалите строку свайпом влево."
+        else text(row.item)
 
     /** Какой текст показать в окне (сами тексты в приложении — в ресурсах, сборка 293). */
-    enum class Kind { OWN_DONE, OWN_PROGRESS, FORBIDDEN, UNDONE, ACCEPTED_DONE, ACCEPTED_PROGRESS }
+    enum class Kind { OWN_DONE, OWN_PROGRESS, FORBIDDEN, UNDONE, ACCEPTED_DONE, ACCEPTED_PROGRESS, BLOCKED }
 
     fun kind(item: Learned.Item): Kind = when {
         item.own && item.count >= Learned.MIN_COUNT -> Kind.OWN_DONE
@@ -22,14 +31,14 @@ object LearnedExplain {
 
     /** Текст окна по-русски (образец для ресурсов приложения и тестов). */
     fun text(item: Learned.Item): String {
-        val t = "«${item.typed}»"
-        val w = "«${item.word}»"
+        val t = "«${item.typedText}»"
+        val w = "«${item.wordText}»"
         return when (kind(item)) {
             Kind.OWN_DONE ->
                 "Вы ${times(item.count)} написали $t без исправления. Теперь клавиатура считает его вашим словом и не исправляет."
             Kind.OWN_PROGRESS ->
                 "Вы ${times(item.count)} написали $t без исправления. Ещё ${times(Learned.MIN_COUNT - item.count)} — и клавиатура перестанет его исправлять."
-            Kind.FORBIDDEN ->
+            Kind.BLOCKED, Kind.FORBIDDEN ->
                 "Вы дважды отменили исправление $t на $w. Теперь клавиатура так не исправляет."
             Kind.UNDONE ->
                 "Вы отменили исправление $t на $w. Если отмените ещё раз, клавиатура перестанет так исправлять."

@@ -616,7 +616,8 @@ class RuDictationEditor(
                 when (com.involta.voice.keys.Swipe.of(ev.x - swipeX0, ev.y - swipeY0, min)) {
                     com.involta.voice.keys.Swipe.LEFT -> eraseWord()
                     com.involta.voice.keys.Swipe.DOWN -> newLine()
-                    com.involta.voice.keys.Swipe.NONE -> {}
+                    // Вправо здесь жеста нет (вправо по клавишам — окно отладки).
+                    com.involta.voice.keys.Swipe.RIGHT, com.involta.voice.keys.Swipe.NONE -> {}
                 }
             }
             MotionEvent.ACTION_MOVE -> {

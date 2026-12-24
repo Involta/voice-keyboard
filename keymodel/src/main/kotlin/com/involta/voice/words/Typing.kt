@@ -92,12 +92,22 @@ class TouchKeys private constructor(
      * нижнего края буквы над пробелом — дёшево, из середины — дорого); [NO] — касания нет или это не буква.
      */
     val space: List<Int> = List(letters.length) { NO },
+    /** Где касание буквы над пробелом ([SpaceZone]): нижняя половина — мог быть пробел, верхняя — буква (отладка). */
+    val zone: List<SpaceZone.Where> = List(letters.length) { SpaceZone.Where.NONE },
 ) {
     /**
      * Цена лишней буквы [j]: повтор соседней буквы (двойное нажатие) или клавиша рядом с
      * клавишей соседней буквы (задел соседнюю) — [EDIT]; далёкая клавиша («ц» в «пятнца») — [FAR_EXTRA].
      */
     fun extra(j: Int): Int = if (farExtra(j)) tuning.farExtra else tuning.edit
+
+    /** [b] — соседняя клавиша того же ряда, что [a] (сборка 332: промах на всю соседнюю клавишу). */
+    fun rowNeighbour(a: Char, b: Char): Boolean {
+        val p = rects.of(base(a)) ?: return false; val q = rects.of(base(b)) ?: return false
+        if (p === q || kotlin.math.abs(p.centerY - q.centerY) > 1f) return false
+        // Между ними нет другой клавиши ряда: зазор не больше порога соседства.
+        return rects.gap(p, q) <= tuning.adjacentDp
+    }
 
     /** Набор порогов клавиатуры ([KeyRects.tuning]). */
     val tuning: TouchTuning get() = rects.tuning
@@ -139,12 +149,15 @@ class TouchKeys private constructor(
                 rects.lang == Lang.EN && (EnShortDigit.applies(letters) || EnShortDigit.appliesTwo(letters))
             val l = ArrayList<List<KeyCost>>(letters.length)
             val m = ArrayList<Boolean>(letters.length)
-            // Пробел — только по настоящей точке касания буквы.
-            val s = letters.indices.map { j ->
+            // Пробел — только по настоящей точке касания буквы и только в нижней половине букв над
+            // пробелом (сборка 331, [SpaceZone]): там цена одинаковая, выше середины — это буква.
+            val z = letters.indices.map { j ->
                 val hit = all?.getOrNull(j)?.hit
-                val bar = rects.space
-                if (hit == null || bar == null || !letters[j].isLetter()) NO else rects.distance(bar, hit.x, hit.y).roundToInt()
+                if (hit == null || rects.space == null || !letters[j].isLetter()) NO to SpaceZone.Where.NONE
+                else if (!SpaceZone.on) rects.distance(rects.space, hit.x, hit.y).roundToInt() to SpaceZone.Where.NONE
+                else SpaceZone.of(rects, hit.x, hit.y)
             }
+            val s = z.map { it.first }
             for ((j, t) in letters.withIndex()) {
                 val hit = all?.getOrNull(j)?.hit
                 val own = rects.of(base(t))
@@ -157,7 +170,7 @@ class TouchKeys private constructor(
                 })
                 m.add(hit != null && rects.keys.values.none { it.contains(p.first, p.second) })
             }
-            return TouchKeys(letters, l, m, rects, s)
+            return TouchKeys(letters, l, m, rects, s, z.map { it.second })
         }
 
         /** Буквы вокруг точки [p]: ближайшая первой, набранная [t] — всегда в списке. */

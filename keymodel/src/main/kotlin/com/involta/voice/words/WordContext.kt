@@ -28,39 +28,35 @@ data class WordContext(val typed: String, val previous: String?) {
     }
 }
 
-/** Последняя автокоррекция: [original] заменено на [corrected], за ним [separator]. ⌫ сразу после — откат. */
+/** Последняя автокоррекция: [original] заменено на [corrected], за ним [separator]. Свайп влево сразу после — откат. */
 data class AutoCorrection(val original: String, val corrected: String, val separator: String) {
     /** Текст перед курсором ещё кончается заменой — её можно откатить. */
     fun canRevert(before: CharSequence): Boolean = before.endsWith(corrected + separator)
 
     /** Как слово попало в текст. */
     enum class By {
-        /** Пробелом или знаком: замену сделала клавиатура (автозамена или нейросеть) — ⌫ её откатывает. */
+        /** Пробелом или знаком: замену сделала клавиатура (автозамена или нейросеть) — свайп влево её откатывает. */
         SEPARATOR,
-        /** Тапом по подсказке, ✦ или плашке: слово выбрал пользователь — ⌫ стирает как обычно. */
+        /** Тапом по подсказке, ✦ или плашке: слово выбрал пользователь — отката нет. */
         TAP,
     }
 
     companion object {
-        /** Что запомнить для отката ⌫ после вставки [corrected] вместо [original]: только замену пробелом или знаком. */
+        /** Что запомнить для отката свайпом после вставки [corrected] вместо [original]: только замену пробелом или знаком. */
         fun undoable(original: String, corrected: String, separator: String, by: By): AutoCorrection? =
             if (by == By.SEPARATOR && original != corrected) AutoCorrection(original, corrected, separator) else null
     }
 }
 
 /**
- * Отмена замены, как у iPhone: ⌫ сразу после замены пробелом или знаком стирает только
- * разделитель, курсор — в конце заменённого слова, слева в подсказках — исходное в кавычках.
- * Тап по нему возвращает исходное (без пробела); пробел или знак после этого его не заменяют.
+ * Отмена замены свайпом влево по клавишам (сборка 325): «Привет » → «Прмвет», курсор в конце
+ * слова; пробел или знак после этого его не заменяют. ⌫ только стирает — по символу, ничего не
+ * откатывает.
  */
 object CorrectionUndo {
-    /** ⌫ сразу после замены [c]: стереть только разделитель (его длина) — или null, если замены перед курсором уже нет. */
-    fun eraseSeparator(c: AutoCorrection, before: CharSequence): Int? =
-        c.separator.length.takeIf { it > 0 && c.canRevert(before) }
-
     /**
-     * Исходное ещё можно вернуть: перед курсором — ровно заменённое слово. Деление пробелом
-     * («привет как») — два слова: перед ними не буква слова.
+     * Заменённое слово ещё перед курсором (⌫ стёр разделитель): перед курсором — ровно оно.
+     * Деление пробелом («привет как») — два слова: перед ними не буква слова.
      */
     fun offered(c: AutoCorrection, before: CharSequence): Boolean {
         if (!before.endsWith(c.corrected)) return false
@@ -70,14 +66,11 @@ object CorrectionUndo {
         return at == 0 || before[at - 1].let { !(it.isLetterOrDigit() || it == '-' || it == '\'') }
     }
 
-    /** Строка подсказок: исходное — слева в кавычках, заменённое — в середине; без плашки. */
-    fun row(c: AutoCorrection): Suggestions = Suggestions(c.original, c.corrected, null, null, original = c.original)
-
     /**
      * Свайп влево: вернуть исходное одним движением. Замена с разделителем перед курсором —
      * стереть «замена+разделитель», вставить «исходное+разделитель» (знак и перенос остаются,
-     * пробел удаляется: курсор сразу после слова); ⌫ уже стёр разделитель — как тап по исходному.
-     * Итог — (сколько стереть, что вставить) или null.
+     * пробел удаляется: курсор сразу после слова); ⌫ уже стёр разделитель — вернуть исходное на
+     * место заменённого. Итог — (сколько стереть, что вставить) или null.
      */
     fun swipeBack(c: AutoCorrection, before: CharSequence): Pair<Int, String>? = when {
         c.separator == " " && c.canRevert(before) -> (c.corrected.length + 1) to c.original
@@ -87,16 +80,47 @@ object CorrectionUndo {
     }
 
     /**
-     * Портрет (строки подсказок нет): ⌫ сразу после замены [c] возвращает исходное одним нажатием —
-     * стереть «замена+разделитель», вставить исходное без разделителя («Привет » → «привкт»,
-     * «Привет,» → «привкт»). Итог — (сколько стереть, что вставить) или null, если перед курсором
-     * замены с разделителем уже нет.
+     * ⌫ после замены [c] стёр [erased] символов ([before] — текст перед курсором до стирания).
+     * Стёрт только разделитель, заменённое слово цело — замену ещё можно отменить свайпом ([c]);
+     * стёрли больше или замены перед курсором нет — null.
      */
-    fun eraseBack(c: AutoCorrection, before: CharSequence): Pair<Int, String>? =
-        if (c.separator.isNotEmpty() && c.canRevert(before)) (c.corrected.length + c.separator.length) to c.original else null
+    fun afterErase(c: AutoCorrection, before: CharSequence, erased: Int): AutoCorrection? =
+        c.takeIf { it.separator.isNotEmpty() && erased == it.separator.length && it.canRevert(before) }
 
-    /** Тап по исходному: заменённое слово перед курсором (его длина) меняется на [AutoCorrection.original]. */
-    fun restoreLength(c: AutoCorrection): Int = c.corrected.length
+    /**
+     * ⌫ после замены [c] стирает букву заменённого слова (разделитель уже стёрт): правка — замена
+     * не подтверждена, но и не отменена.
+     */
+    fun edits(c: AutoCorrection, before: CharSequence): Boolean = offered(c, before)
+}
+
+/** Свайп влево по клавишам: что отменить — сделанную замену или ту, что сделал бы разделитель. */
+object SwipeUndo {
+    sealed class Action
+
+    /**
+     * До замены: набранное [word] оставить как есть — пробел, знак и ввод его не заменят (пока не
+     * дописали буквы). Текст не меняется, в обучение не пишется.
+     */
+    data class Keep(val word: String) : Action()
+
+    /** После замены [correction]: стереть [erase] символов перед курсором, вставить [insert]. */
+    data class Revert(val correction: AutoCorrection, val erase: Int, val insert: String) : Action() {
+        /** Знак или перенос остались после слова (слово уже закончено). */
+        val separatorKept: Boolean get() = insert.length > correction.original.length
+    }
+
+    /**
+     * [last] — последняя замена разделителем, которую ещё можно отменить; [before] — текст перед
+     * курсором; [kept] — слово, которое уже оставили; [replaces] — заменил бы разделитель
+     * набираемое слово. Сначала — сделанная замена, затем — будущая; отменять нечего — null.
+     */
+    fun of(last: AutoCorrection?, before: CharSequence, kept: String?, replaces: (WordContext) -> Boolean): Action? {
+        if (last != null) CorrectionUndo.swipeBack(last, before)?.let { (n, text) -> return Revert(last, n, text) }
+        val ctx = WordContext.of(before)
+        if (ctx.typed.isEmpty() || ctx.typed == kept || !replaces(ctx)) return null
+        return Keep(ctx.typed)
+    }
 }
 
 /**

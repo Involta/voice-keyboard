@@ -189,9 +189,10 @@ class RuTwoLetterTest {
         for (sep in listOf(" ", ",", ".")) assertEquals(sep, "не", SeparatorFix.decide(WordContext("нк", null), t, sep, plate)?.corrected)
         val c = AutoCorrection.undoable("нк", "не", " ", AutoCorrection.By.SEPARATOR)!!
         val after = "я не "
-        assertEquals(1, CorrectionUndo.eraseSeparator(c, after))
+        // ⌫ стирает только пробел (без отката); свайп влево — до ⌫ и после — возвращает «нк».
+        assertEquals(c, CorrectionUndo.afterErase(c, after, 1))
         assertTrue(CorrectionUndo.offered(c, after.dropLast(1)))
-        assertEquals("нк", CorrectionUndo.row(c).left)
+        assertEquals("не".length to "нк", CorrectionUndo.swipeBack(c, after.dropLast(1)))
         assertEquals(("не".length + 1) to "нк", CorrectionUndo.swipeBack(c, after))
         // Отменил — пара запрещена: больше не меняется.
         val learned = Learned()

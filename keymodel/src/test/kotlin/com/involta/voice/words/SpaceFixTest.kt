@@ -27,11 +27,14 @@ class SpaceFixTest {
 
     @Test
     fun spaceDistanceFromLetterEdgeAndMiddle() {
-        // «м» над пробелом: у нижнего края — дёшево (≤ порога), из середины — дорого.
+        // «м» над пробелом (сборка 331): нижняя половина от середины до края — одна цена [SpaceZone.RU_DP],
+        // верхняя половина — буква, не пробел.
         val low = TouchKeys("м", listOf(touchOn('м', dy = LOW))).space[0]
         val mid = TouchKeys("м", listOf(touchOn('м'))).space[0]
-        assertTrue("низ $low", low <= SpaceFix.MAX_DP)
-        assertTrue("середина $mid", mid > SpaceFix.MAX_DP)
+        val up = TouchKeys("м", listOf(touchOn('м', dy = -5f))).space[0]
+        assertEquals(SpaceZone.RU_DP, low)
+        assertEquals("середина $mid", SpaceZone.RU_DP, mid)
+        assertEquals(TouchKeys.NO, up)
         // Без точки касания пробела нет; буквы верхних рядов от пробела далеко.
         assertEquals(TouchKeys.NO, TouchKeys("м").space[0])
         assertTrue(TouchKeys("п", listOf(touchOn('п', dy = LOW))).space[0] > SpaceFix.MAX_DP)
@@ -58,7 +61,10 @@ class SpaceFixTest {
 
     @Test
     fun touchInMiddleOfLetterDoesNotSplit() {
-        assertNull(auto("приветмкак", 6, dy = 0f).autocorrect)
+        // Из середины «м» прежнее правило (до 24 dp) не делит; части не очень частые — и новое тоже.
+        assertNull(auto("приветмсом", 6, dy = 0f).autocorrect)
+        // Сборка 325: обе части очень частые — делится и из середины буквы ([SpaceWords]).
+        assertEquals("привет как", auto("приветмкак", 6, dy = 0f).autocorrect)
         assertNull(s.suggest("приветмкак", null, null).autocorrect)
         // «приветм» из середины «м» — не деление пробелом (обычная автозамена — как раньше).
         assertFalse(auto("приветм", 6, dy = 0f).bySpace)
@@ -85,14 +91,14 @@ class SpaceFixTest {
     }
 
     @Test
-    fun backspaceUndoesSplit() {
+    fun swipeUndoesSplit() {
         val c = AutoCorrection.undoable("приветмкак", "привет как", " ", AutoCorrection.By.SEPARATOR)!!
         val after = "Скажи привет как "
-        assertEquals(1, CorrectionUndo.eraseSeparator(c, after))
+        // ⌫ стирает только пробел (без отката); свайп влево после него вернёт исходное.
+        assertEquals(c, CorrectionUndo.afterErase(c, after, 1))
         val erased = after.dropLast(1)
         assertTrue(CorrectionUndo.offered(c, erased))
-        assertEquals("приветмкак", CorrectionUndo.row(c).left)
-        assertEquals("привет как".length, CorrectionUndo.restoreLength(c))
+        assertEquals("привет как".length to "приветмкак", CorrectionUndo.swipeBack(c, erased))
         // Перед заменой другое слово вплотную — уже не она.
         assertFalse(CorrectionUndo.offered(c, "мой" + "привет как"))
         assertEquals(("привет как".length + 1) to "приветмкак", CorrectionUndo.swipeBack(c, after))
@@ -117,9 +123,9 @@ class SpaceFixTest {
         assertTrue(top.edits, top.edits.contains("␣ вместо «м» 7"))
         assertEquals(m.dp, top.cost)
         assertTrue(x.decision.checks.any { it.ok && it.short.contains("␣ вместо «м»") })
-        // Нет деления (касание из середины) — видно почему.
-        val no = s.explain("приветмкак", null, taps("приветмкак", 6, dy = 0f))
-        assertTrue(no.decision.checks.any { !it.ok && it.short.startsWith("␣ «") && it.short.contains("> ${SpaceFix.MAX_DP} dp") })
+        // Нет деления (касание в верхней половине «м», сборка 331) — видно почему.
+        val no = s.explain("добрыймкак", null, taps("добрыймкак", 6, dy = -5f))
+        assertTrue(no.decision.checks.joinToString("\n") { it.text }, no.decision.checks.any { !it.ok && it.text.contains("касание в верхней половине «м» 7 — это буква") })
     }
 
     private val real: WordDict? by lazy {
@@ -140,7 +146,8 @@ class SpaceFixTest {
         assertNull(a("сом", 2))
         // «котми» на «кот и» не делится (часть «и» короче двух букв); обычная автозамена — как раньше.
         assertFalse(r.suggest("котми", null, taps("котми", 3)).bySpace)
-        assertNull(a("приветмкак", 6, dy = 0f))
+        // Сборка 326: из середины «м» — «привет как» (части есть в словаре, другой замены нет).
+        assertEquals("привет как", a("приветмкак", 6, dy = 0f))
     }
 
     private companion object {

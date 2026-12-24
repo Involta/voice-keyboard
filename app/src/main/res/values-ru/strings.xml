@@ -12,9 +12,9 @@
     <string name="swipe_left_to_delete">Свайп влево по строке — удалить</string>
     <!-- Настройки -->
     <string name="settings_autocorrect">Автокоррекция</string>
-    <string name="settings_autocorrect_hint">Исправлять опечатки при вводе</string>
+    <string name="settings_autocorrect_hint">Исправлять опечатки при вводе.\nСвайп влево — отменить</string>
     <string name="settings_music_pause">Музыка на паузу</string>
-    <string name="settings_music_pause_hint">При голосовом наборе\nмузыка ставится на паузу</string>
+    <string name="settings_music_pause_hint">При голосовом вводе\nмузыка ставится на паузу</string>
     <string name="settings_suggest_log">Лог автозамены</string>
     <string name="settings_suggest_log_hint">Исправлено автозаменой или нейросетью: %1$d</string>
     <string name="settings_learned">Исправления</string>
@@ -27,7 +27,7 @@
     <string name="theme_white">Белая</string>
     <string name="theme_black">Чёрная</string>
     <string name="theme_system">Системная</string>
-    <string name="settings_debug_hint">Свайп влево по клавиатуре — отладочный режим</string>
+    <string name="settings_debug_hint">Свайп вправо по клавиатуре — отладочный режим</string>
     <string name="settings_probe">Проверка</string>
     <string name="settings_probe_hint">Попробуйте набрать текст</string>
     <string name="settings_version">Версия %1$s</string>
@@ -57,7 +57,7 @@
     <string name="wizard_select_text">В списке, который откроется, выберите %1$s. Так она станет клавиатурой по умолчанию.</string>
     <string name="wizard_select_button">Выбрать Involta Voice Keyboard</string>
     <string name="wizard_mic_title">Разрешите микрофон</string>
-    <string name="wizard_mic_text">Он нужен для диктовки. Речь распознаётся прямо на телефоне и никуда не отправляется.</string>
+    <string name="wizard_mic_text">Он нужен для голосового ввода. Речь распознаётся прямо на телефоне и никуда не отправляется.</string>
     <string name="wizard_mic_button">Разрешить микрофон</string>
     <string name="wizard_download_title">Загрузка модели и словарей</string>
     <string name="wizard_download_text">Загружаются один раз, дальше всё работает без интернета.</string>
@@ -111,6 +111,8 @@
     <string name="learned_own_done">Вы %1$s написали «%2$s» без исправления. Теперь клавиатура считает его вашим словом и не исправляет.</string>
     <string name="learned_own_progress">Вы %1$s написали «%2$s» без исправления. Ещё %3$s — и клавиатура перестанет его исправлять.</string>
     <string name="learned_forbidden">Вы дважды отменили исправление «%1$s» на «%2$s». Теперь клавиатура так не исправляет.</string>
+    <string name="learned_blocked">Вы дважды отменили исправление слова «%1$s». Клавиатура его больше не исправляет. Чтобы снова исправляла, удалите строку свайпом влево.</string>
+    <string name="learned_blocked_icon">Не исправляется</string>
     <string name="learned_undone">Вы отменили исправление «%1$s» на «%2$s». Если отмените ещё раз, клавиатура перестанет так исправлять.</string>
     <string name="learned_accepted_done">Вы %1$s согласились с исправлением «%2$s» на «%3$s». Теперь клавиатура предлагает его охотнее.</string>
     <string name="learned_accepted_progress">Вы %1$s согласились с исправлением «%2$s» на «%3$s». После %4$d раз клавиатура будет предлагать его охотнее.</string>

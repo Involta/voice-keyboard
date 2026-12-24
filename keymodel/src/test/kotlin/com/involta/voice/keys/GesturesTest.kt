@@ -28,7 +28,9 @@ class GesturesTest {
         assertEquals(Swipe.LEFT, Swipe.of(-120f, 10f, 80f))
         assertEquals(Swipe.DOWN, Swipe.of(5f, 100f, 80f))
         assertEquals(Swipe.NONE, Swipe.of(-60f, 0f, 80f))      // коротко
-        assertEquals(Swipe.NONE, Swipe.of(120f, 0f, 80f))      // вправо
+        assertEquals(Swipe.RIGHT, Swipe.of(120f, -10f, 80f))   // вправо (сборка 325)
+        assertEquals(Swipe.NONE, Swipe.of(60f, 0f, 80f))       // вправо коротко
+        assertEquals(Swipe.NONE, Swipe.of(100f, 90f, 80f))     // вправо по диагонали
         assertEquals(Swipe.NONE, Swipe.of(0f, -120f, 80f))     // вверх
         assertEquals(Swipe.NONE, Swipe.of(-100f, 90f, 80f))    // по диагонали
     }

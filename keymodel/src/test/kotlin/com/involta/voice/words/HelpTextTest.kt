@@ -11,7 +11,7 @@ class HelpTextTest {
     @Test
     fun simpleSectionsWithActualValues() {
         val heads = HelpText.parts().filter { it.style == HelpText.Style.HEAD }.map { it.text }
-        assertEquals(listOf("Касания (таблица)", "Буквы по касаниям", "Кандидаты", "Когда клавиатура исправляет слово", "Цифра вместо буквы", "Откуда пороги"), heads)
+        assertEquals(listOf("Касания (таблица)", "Буквы по касаниям", "Кандидаты", "Когда клавиатура исправляет слово", "Промах мимо пробела", "Отмена", "Цифра вместо буквы", "Откуда пороги"), heads)
         assertTrue(text.contains("до ${Suggester.AUTO_DP} dp"))
         assertTrue(text.contains("от ${Suggester.LONG_WORD} букв (до ${Suggester.AUTO_DP_LONG} dp)"))
         assertTrue(text.contains("Пропущенная или лишняя буква — +${TouchKeys.EDIT}, лишняя далёкая клавиша — +${TouchKeys.FAR_EXTRA}, две буквы местами — +${TouchKeys.SWAP}."))

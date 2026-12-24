@@ -18,18 +18,21 @@ class PadSwipeTest {
     fun thresholdIs40dp() {
         assertEquals(Swipe.DOWN, PadSwipe.of(0f, 40f * d, d, key, false))
         assertEquals(Swipe.LEFT, PadSwipe.of(-40f * d, 0f, d, key, false))
+        assertEquals(Swipe.RIGHT, PadSwipe.of(40f * d, 0f, d, key, false))
         // Короче — обычное нажатие.
         assertEquals(Swipe.NONE, PadSwipe.of(0f, 39f * d, d, key, false))
         assertEquals(Swipe.NONE, PadSwipe.of(-10f * d, 5f * d, d, key, false))
-        // Вверх и вправо — не свайпы.
+        assertEquals(Swipe.NONE, PadSwipe.of(39f * d, 0f, d, key, false))
+        // Вверх — не свайп.
         assertEquals(Swipe.NONE, PadSwipe.of(0f, -60f * d, d, key, false))
-        assertEquals(Swipe.NONE, PadSwipe.of(60f * d, 0f, d, key, false))
     }
 
     @Test
     fun diagonalDoesNotCount() {
         assertEquals(Swipe.NONE, PadSwipe.of(-50f * d, 50f * d, d, key, false))
         assertEquals(Swipe.NONE, PadSwipe.of(-50f * d, 40f * d, d, key, false))
+        assertEquals(Swipe.NONE, PadSwipe.of(50f * d, 40f * d, d, key, false))
+        assertEquals(Swipe.RIGHT, PadSwipe.of(60f * d, 30f * d, d, key, false))
         assertEquals(Swipe.DOWN, PadSwipe.of(-30f * d, 50f * d, d, key, false))
     }
 
@@ -38,6 +41,14 @@ class PadSwipeTest {
         assertEquals(Swipe.NONE, PadSwipe.of(-60f * d, 0f, d, Tap.Space, false))
         assertEquals(Swipe.NONE, PadSwipe.of(0f, 60f * d, d, Tap.Erase, false))
         assertEquals(Swipe.NONE, PadSwipe.of(0f, 60f * d, d, key, true))
+        // Вправо и влево — так же: не с пробела и ⌫, не при выборе буквы долгим нажатием.
+        for (dx in listOf(-60f * d, 60f * d)) {
+            assertEquals(Swipe.NONE, PadSwipe.of(dx, 0f, d, Tap.Space, false))
+            assertEquals(Swipe.NONE, PadSwipe.of(dx, 0f, d, Tap.Erase, false))
+            assertEquals(Swipe.NONE, PadSwipe.of(dx, 0f, d, key, true))
+        }
+        assertEquals(Swipe.RIGHT, PadSwipe.of(60f * d, 0f, d, Tap.Enter, false))
+        assertEquals(Swipe.LEFT, PadSwipe.of(-60f * d, 0f, d, Tap.Type("w"), false))
         assertEquals(Swipe.DOWN, PadSwipe.of(0f, 60f * d, d, Tap.Enter, false))
     }
 

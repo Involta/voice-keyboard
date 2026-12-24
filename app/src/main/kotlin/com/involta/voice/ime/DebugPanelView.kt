@@ -28,7 +28,7 @@ import kotlin.math.abs
 /**
  * Окно отладки подсказок над клавиатурой (тёмная панель): таблица касаний в dp, кандидаты с
  * числами, решение об автозамене; «?» — карточка «Как читать»; шестерёнка — настройки клавиатуры.
- * Закрыть — ✕ или свайп вправо. Только показ: на подсказки не влияет.
+ * Закрыть — ✕ или свайп влево по окну (сборка 325). Только показ: на подсказки не влияет.
  */
 @SuppressLint("ViewConstructor")
 class DebugPanelView(
@@ -270,7 +270,7 @@ class DebugPanelView(
             l.keys.isEmpty() -> l.letter.toString()
             else -> null
         }
-        val bold = l.keys.firstOrNull { it.key.toString() == chosen } ?: l.keys.firstOrNull()
+        val bold = DebugTable.bold(l, chosen)
         out.add(Line(lh) { c, top ->
             val base = top + lh / 2 - (mono.descent() + mono.ascent()) / 2
             val num = paint(false, WHITE).apply { textAlign = Paint.Align.CENTER }
@@ -392,7 +392,7 @@ class DebugPanelView(
         canvas.drawLine(r.centerX() + s, r.centerY() - s, r.centerX() - s, r.centerY() + s, glyph)
     }
 
-    // ---- касания: кнопки, прокрутка, свайп вправо ----
+    // ---- касания: кнопки, прокрутка, свайп влево ----
 
     private var downX = 0f
     private var downY = 0f
@@ -418,7 +418,7 @@ class DebugPanelView(
                 val dx = ev.x - downX
                 val dy = ev.y - downY
                 when {
-                    dx > SWIPE_DP * dp && abs(dx) > 1.5f * abs(dy) -> onClose()
+                    -dx > SWIPE_DP * dp && abs(dx) > 1.5f * abs(dy) -> onClose()
                     dragging -> {}
                     grow(closeBtn()).contains(ev.x, ev.y) -> if (help) toggleHelp() else onClose()
                     !help && grow(helpBtn()).contains(ev.x, ev.y) -> toggleHelp()

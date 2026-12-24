@@ -2,7 +2,6 @@ package com.involta.voice.fix
 
 import com.involta.voice.words.AutoCorrection
 import com.involta.voice.words.CorrectionUndo
-import com.involta.voice.words.SuggestionRow
 import com.involta.voice.words.SuggestLog
 import com.involta.voice.words.SuggestLogView
 import org.junit.Assert.assertEquals
@@ -74,11 +73,9 @@ class NeuralPickTest {
         assertEquals("пришол", NeuralPick.shown(fixesAgain, "$text ", cursor + 1)!!.from)
     }
 
-    /** ⌫ как в клавиатуре: сразу после замены пробелом — только разделитель (исходное — в подсказках), иначе один знак. */
-    private fun erase(text: String, last: AutoCorrection?): Pair<String, AutoCorrection?> {
-        val n = last?.let { CorrectionUndo.eraseSeparator(it, text) }
-        return if (n != null) text.dropLast(n) to last else text.dropLast(1) to null
-    }
+    /** ⌫ как в клавиатуре: один символ; замену помнит (для свайпа влево), только если стёрт лишь разделитель. */
+    private fun erase(text: String, last: AutoCorrection?): Pair<String, AutoCorrection?> =
+        text.dropLast(1) to last?.let { CorrectionUndo.afterErase(it, text, 1) }
 
     @Test
     fun tapOnFixThenBackspaceErasesSpace() {
@@ -102,19 +99,20 @@ class NeuralPickTest {
     }
 
     @Test
-    fun spaceReplacementThenBackspaceOffersOriginal() {
-        // Нейросеть заменила по пробелу: первый ⌫ стирает пробел, «пришол» — слева в кавычках.
+    fun spaceReplacementBackspaceErasesSpaceSwipeRestores() {
+        // Нейросеть заменила по пробелу: ⌫ стирает только пробел (без отката).
         val fix = NeuralPick.forSpace(run, fixes, text, cursor)!!
         val last = AutoCorrection.undoable(fix.from, fix.to, " ", AutoCorrection.By.SEPARATOR)!!
         val (t, offer) = erase("Я пришёл ", last)
         assertEquals("Я пришёл", t)
         assertTrue(CorrectionUndo.offered(offer!!, t))
-        assertEquals("«пришол»", SuggestionRow.labels(null, CorrectionUndo.row(offer))[0])
-        // Тап по нему — исходное вернулось, без пробела.
-        assertEquals("Я пришол", t.dropLast(CorrectionUndo.restoreLength(offer)) + offer.original)
-        // Вместо тапа ⌫ ещё раз — стёрта буква, исходное больше не предлагается.
-        val (t2, _) = erase(t, null)
+        // Свайп влево — исходное вернулось, без пробела.
+        val (n, back) = CorrectionUndo.swipeBack(offer, t)!!
+        assertEquals("Я пришол", t.dropLast(n) + back)
+        // Вместо свайпа ⌫ ещё раз — стёрта буква, отменять больше нечего.
+        val (t2, l2) = erase(t, offer)
         assertEquals("Я пришё", t2)
+        assertNull(l2)
         assertFalse(CorrectionUndo.offered(offer, t2))
         // Знак препинания — так же.
         val comma = AutoCorrection.undoable("пришол", "пришёл", ",", AutoCorrection.By.SEPARATOR)!!

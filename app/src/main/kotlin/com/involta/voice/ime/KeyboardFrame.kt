@@ -62,8 +62,7 @@ class KeyboardFrame(context: Context, val toolbar: ToolbarView, val pad: KeyPadV
     val panelShown: Boolean get() = panel != null
 
     /**
-     * Подсказки: слово, которое поставит пробел, — на пробел (строки подсказок нет). После ⌫ сразу
-     * за заменой на пробеле — обычная подпись языка.
+     * Подсказки: слово, которое поставит пробел, — на пробел (строки подсказок нет).
      */
     var suggestions: com.involta.voice.words.Suggestions? = null
         set(value) {

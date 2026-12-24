@@ -12,13 +12,15 @@ import com.involta.voice.words.Learned
  */
 object LearnedStore {
     private const val NAME = "learned"
+    /** Языки с обучением (сборка 330: и английский); записи — раздельно, по [Lang.tag]. */
+    val LANGS = listOf(Lang.RU, Lang.EN)
     private val loaded = HashMap<Lang, Learned>()
 
     @Synchronized
     fun of(context: Context, lang: Lang): Learned? {
         val app = context.applicationContext
         if (!app.userUnlocked()) return null
-        return loaded.getOrPut(lang) { Learned(prefs(app).getString(lang.tag, null)) }
+        return loaded.getOrPut(lang) { Learned(prefs(app).getString(lang.tag, null), lang = lang, now = System::currentTimeMillis) }
     }
 
     /** Сохранить после изменения. */

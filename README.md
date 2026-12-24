@@ -2,10 +2,12 @@
 
 [Русский](README.ru.md)
 
+## ⬇️ [Download the latest APK: version 1.1 (build 334)](https://github.com/Involta/voice-keyboard/releases/download/v1.1/involta-voice-1.1-334.apk)
+
 **An Android keyboard with offline Russian voice input.** Speech is recognized on the phone itself by the GigaAM v4 RNNT model, and text appears as you speak. Your voice is never sent anywhere and never stored.
 
 - Android 8.0+ (API 26), arm64-v8a
-- Languages: Russian (ЙЦУКЕН) and English (QWERTY)
+- Languages: English and Russian
 
 ## Features
 
@@ -14,15 +16,101 @@
 - Hotwords: a terms dictionary and your personal words help rare words and names get recognized correctly.
 - While recording: ⌫ erases the last word, ↵ breaks the line at the moment it is pressed, double space adds a period, and recording can be paused.
 - After "Stop" you can edit the text with the keyboard. "Next" inserts it into the original field.
-- Variant drum in edit mode: tap any word to see its word forms and replacements.
+- Variant drum in edit mode: drag up or down on any word to see its word forms and replacements.
 
 **Keyboard**
 - Suggestions and autocorrect in Russian and English. The Russian dictionary has about 3.3 million word forms, and autocorrect takes into account where on the key you touched.
 - The on-device SAGE neural network complements autocorrect by fixing typos based on the surrounding words in the sentence.
-- Undo autocorrect with ⌫ or a left swipe. The keyboard learns from your corrections.
-- Gestures: swipe down hides the keyboard, sliding along the space bar moves the cursor.
-- Debug mode: swipe left on the keyboard to open a panel above it with your key touches, suggestion candidates and the reason autocorrect did or did not fire.
+- Swipe left to undo autocorrect. The keyboard learns from your corrections.
+- [Gestures](#gestures) for moving the cursor, typing symbols and hiding the keyboard.
+- Debug mode: swipe right on the keyboard to open a panel above it with your key touches, suggestion candidates and the reason autocorrect did or did not fire.
 - Shift and Caps Lock, automatic capital at the start of a sentence, ё and ъ on long press, emoji, themes, landscape mode.
+
+## Gestures
+
+### Keyboard
+
+<table>
+<tr>
+<td align="center" valign="top" width="50%"><b>Undo autocorrect</b><br>Swipe left on the keys. Before the space, the word stays as typed; after a correction, your version comes back.</td>
+<td align="center" valign="top" width="50%"><b>Move the cursor</b><br>Slide along the space bar.</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/media/keyboard-undo.gif" width="260" alt="Undo autocorrect"></td>
+<td align="center"><img src="docs/media/keyboard-cursor.gif" width="260" alt="Move the cursor"></td>
+</tr>
+</table>
+
+<br>
+
+
+<table>
+<tr>
+<td align="center" valign="top" width="50%"><b>Type a symbol in one move</b><br>Press ✳, slide to the symbol and release. The letters come back by themselves.</td>
+<td align="center" valign="top" width="50%"><b>Extra letters</b><br>Hold a letter, slide to the one you need and release. In Russian, hold <b>е</b> for <b>ё</b> and <b>ь</b> for <b>ъ</b>.</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/media/keyboard-symbol.gif" width="260" alt="Type a symbol in one move"></td>
+<td align="center"><img src="docs/media/keyboard-hold.gif" width="260" alt="Extra letters"></td>
+</tr>
+</table>
+
+<br>
+
+
+<table>
+<tr>
+<td align="center" valign="top" width="33%"><b>Hide the keyboard</b><br>Swipe down on the keys.</td>
+<td align="center" valign="top" width="33%"><b>Open settings</b><br>Hold the globe key. A short tap switches the language.</td>
+<td align="center" valign="top" width="33%"><b>Debug mode</b><br>Swipe right on the keys to open the panel, swipe left on the panel to close it.</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/media/keyboard-hide.gif" width="200" alt="Hide the keyboard"></td>
+<td align="center"><img src="docs/media/keyboard-settings.gif" width="200" alt="Open settings"></td>
+<td align="center"><img src="docs/media/keyboard-debug.gif" width="200" alt="Debug mode"></td>
+</tr>
+</table>
+
+<br>
+
+
+### Voice input: while recording
+
+Turn on **Editor gestures** in the settings. The ⌫ and ↵ buttons are then hidden, and swipes replace them.
+
+<table>
+<tr>
+<td align="center" valign="top" width="50%"><b>Delete the last word</b><br>Swipe left.</td>
+<td align="center" valign="top" width="50%"><b>New line</b><br>Swipe down. The next words go to the new line.</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/media/voice-input-erase-word.gif" width="220" alt="Delete the last word"></td>
+<td align="center"><img src="docs/media/voice-input-new-line.gif" width="220" alt="New line"></td>
+</tr>
+</table>
+
+<br>
+
+
+### Voice input: editing the text
+
+These always work after you pause the recording.
+
+<table>
+<tr>
+<td align="center" valign="top" width="33%"><b>Change a word</b><br>Drag up or down on a word, stop at the right form and release. The list also has Delete and Replace.</td>
+<td align="center" valign="top" width="33%"><b>Select words</b><br>Drag sideways from a word. Whole words are selected.</td>
+<td align="center" valign="top" width="33%"><b>Move the cursor</b><br>Drag sideways on an empty area.</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/media/voice-input-word-forms.gif" width="220" alt="Change a word"></td>
+<td align="center"><img src="docs/media/voice-input-select.gif" width="220" alt="Select words"></td>
+<td align="center"><img src="docs/media/voice-input-cursor.gif" width="220" alt="Move the cursor"></td>
+</tr>
+</table>
+
+<br>
+
 
 ## How it differs from other keyboards
 
@@ -33,27 +121,8 @@
 | Text appears as you speak | yes, streaming model | yes | usually no, text comes after a pause |
 | Model trained specifically on Russian | yes (GigaAM) | unknown | multilingual model |
 | Your own terms and words (hotwords) | yes | no | no |
-| Fix a word with a tap (drum) | yes | no | no |
+| Fix a word with a gesture (drum) | yes | no | no |
 | Open source | yes | no | depends on the project |
-
-## Building
-
-**Build system requirements**
-- Ubuntu 26.04 x86_64.
-- RAM: 2 GB or more.
-- Free disk space: 15 GB or more.
-
-**Run**
-```bash
-git clone https://github.com/Involta/voice-keyboard.git
-cd voice-keyboard
-./build.sh
-```
-
-**Output**
-- APK: `out/involta-voice-<version>-<build>.apk`
-- Build log: `out/build.log`
-- If no signing key is set, the APK is signed with a debug key.
 
 ## Licenses
 

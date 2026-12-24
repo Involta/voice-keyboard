@@ -114,13 +114,11 @@ class NoStripPathTest {
         assertEquals(want, got)
     }
 
-    /** Подпись пробела: замена; после ⌫ сразу за заменой — язык (без исходного в кавычках); иначе язык. */
+    /** Подпись пробела: замена; иначе язык. */
     @Test
     fun spaceWord() {
         assertNull(SuggestionRow.spaceWord(null))
         assertNull(SuggestionRow.spaceWord(Suggestions("а", "б", "в", null)))
         assertEquals("привет", SuggestionRow.spaceWord(Suggestions("приветик", "привет", "приветствия", "привет")))
-        val undo = CorrectionUndo.row(AutoCorrection("пркмет", "привет", " "))
-        assertNull(SuggestionRow.spaceWord(undo))
     }
 }

@@ -79,6 +79,14 @@ object DebugTable {
     fun result(x: Explanation, autocorrectHere: Boolean = true): String =
         (if (autocorrectHere) x.decision.autocorrect else null) ?: x.typed
 
+    /**
+     * Жирная в строке «Буквы по касаниям»: выбранная буква [chosen]; если вместо буквы выбран пробел
+     * (в таблице «−») — «␣» (сборка 334); нет её в списке — первая.
+     */
+    fun bold(l: Explanation.Letter, chosen: String?): KeyCost? =
+        (if (chosen == "−") l.keys.firstOrNull { it.key == SpaceFix.MARK } else null)
+            ?: l.keys.firstOrNull { it.key.toString() == chosen } ?: l.keys.firstOrNull()
+
     fun touches(x: Explanation, autocorrectHere: Boolean = true): List<TouchRow> {
         val typed = x.typed.lowercase()
         // Деление пробелом: буквы сверяются без пробела («привет как» — «приветкак»).

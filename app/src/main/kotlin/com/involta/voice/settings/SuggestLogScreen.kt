@@ -166,11 +166,11 @@ fun SuggestLogScreen(lines: () -> List<String>, remove: (String) -> Unit, clear:
  * влево — удалить запись; корзина сверху — очистить всё (с подтверждением).
  */
 @Composable
-fun LearnedScreen(items: () -> List<com.involta.voice.words.Learned.Item>, remove: (com.involta.voice.words.Learned.Item) -> Unit, clear: () -> Unit, back: () -> Unit) {
+fun LearnedScreen(items: () -> List<com.involta.voice.words.Learned.Row>, remove: (com.involta.voice.words.Learned.Row) -> Unit, clear: () -> Unit, back: () -> Unit) {
     var all by remember { mutableStateOf(items()) }
-    var revealed by remember { mutableStateOf<com.involta.voice.words.Learned.Item?>(null) }
+    var revealed by remember { mutableStateOf<com.involta.voice.words.Learned.Row?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
-    var why by remember { mutableStateOf<com.involta.voice.words.Learned.Item?>(null) }
+    var why by remember { mutableStateOf<com.involta.voice.words.Learned.Row?>(null) }
     BackHandler { if (revealed != null) revealed = null else back() }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -182,13 +182,13 @@ fun LearnedScreen(items: () -> List<com.involta.voice.words.Learned.Item>, remov
         }
         if (all.isEmpty()) Muted(stringResource(R.string.learned_empty))
         LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp)) {
-            items(all, key = { it.typed + "\t" + it.word }) { item ->
+            items(all, key = { it.lang.tag + (if (it.blocked) "!" else "") + it.typed + "\t" + it.item.word }) { item ->
                 SwipeToDelete(
                     onDelete = { revealed = null; all = all - item; remove(item) },
                     onClick = { if (revealed != null) revealed = null else why = item },
                 ) {
-                    Text(com.involta.voice.words.LearnedExplain.title(item), style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp))
+                    LearnedTitle(item, MaterialTheme.typography.bodyLarge,
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp))
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
             }
@@ -202,7 +202,7 @@ fun LearnedScreen(items: () -> List<com.involta.voice.words.Learned.Item>, remov
     why?.let { item ->
         AlertDialog(
             onDismissRequest = { why = null },
-            title = { Text(com.involta.voice.words.LearnedExplain.title(item), fontSize = 20.sp, fontWeight = FontWeight.Normal) },
+            title = { LearnedTitle(item, TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Normal), Modifier) },
             text = { Text(learnedText(item), style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant) },
             confirmButton = { TextButton({ why = null }) { Text(stringResource(R.string.close), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold) } },
@@ -220,24 +220,40 @@ fun LearnedScreen(items: () -> List<com.involta.voice.words.Learned.Item>, remov
     )
 }
 
+/**
+ * Строка «Исправлений»: как раньше («набрал → итог» или слово); заблокированное слово (сборка 329) —
+ * слово и красный знак «запрещено» на месте стрелки, без слова замены.
+ */
+@Composable
+private fun LearnedTitle(row: com.involta.voice.words.Learned.Row, style: TextStyle, modifier: Modifier) {
+    if (!row.blocked) { Text(com.involta.voice.words.LearnedExplain.title(row), style = style, modifier = modifier); return }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(row.item.typedText, style = style)
+        Spacer(Modifier.width(8.dp))
+        Icon(painterResource(R.drawable.vk_blocked), stringResource(R.string.learned_blocked_icon), tint = RED, modifier = Modifier.size(18.dp))
+    }
+}
+
 /** Текст окна «почему оно здесь» из ресурсов; случай — [com.involta.voice.words.LearnedExplain.kind]. */
 @Composable
-private fun learnedText(item: com.involta.voice.words.Learned.Item): String {
+private fun learnedText(row: com.involta.voice.words.Learned.Row): String {
+    if (row.blocked) return stringResource(R.string.learned_blocked, row.item.typedText)
+    val item = row.item
     val r = LocalContext.current.resources
     val n = item.count
     val left = com.involta.voice.words.Learned.MIN_COUNT - item.count
     return when (com.involta.voice.words.LearnedExplain.kind(item)) {
         com.involta.voice.words.LearnedExplain.Kind.OWN_DONE ->
-            stringResource(R.string.learned_own_done, r.getQuantityString(R.plurals.learned_times, n, n), item.typed)
+            stringResource(R.string.learned_own_done, r.getQuantityString(R.plurals.learned_times, n, n), item.typedText)
         com.involta.voice.words.LearnedExplain.Kind.OWN_PROGRESS ->
-            stringResource(R.string.learned_own_progress, r.getQuantityString(R.plurals.learned_times, n, n), item.typed,
+            stringResource(R.string.learned_own_progress, r.getQuantityString(R.plurals.learned_times, n, n), item.typedText,
                 r.getQuantityString(R.plurals.learned_times_more, left, left))
-        com.involta.voice.words.LearnedExplain.Kind.FORBIDDEN -> stringResource(R.string.learned_forbidden, item.typed, item.word)
-        com.involta.voice.words.LearnedExplain.Kind.UNDONE -> stringResource(R.string.learned_undone, item.typed, item.word)
+        com.involta.voice.words.LearnedExplain.Kind.FORBIDDEN, com.involta.voice.words.LearnedExplain.Kind.BLOCKED -> stringResource(R.string.learned_forbidden, item.typedText, item.wordText)
+        com.involta.voice.words.LearnedExplain.Kind.UNDONE -> stringResource(R.string.learned_undone, item.typedText, item.wordText)
         com.involta.voice.words.LearnedExplain.Kind.ACCEPTED_DONE ->
-            stringResource(R.string.learned_accepted_done, r.getQuantityString(R.plurals.learned_times, n, n), item.typed, item.word)
+            stringResource(R.string.learned_accepted_done, r.getQuantityString(R.plurals.learned_times, n, n), item.typedText, item.wordText)
         com.involta.voice.words.LearnedExplain.Kind.ACCEPTED_PROGRESS ->
-            stringResource(R.string.learned_accepted_progress, r.getQuantityString(R.plurals.learned_times, n, n), item.typed, item.word,
+            stringResource(R.string.learned_accepted_progress, r.getQuantityString(R.plurals.learned_times, n, n), item.typedText, item.wordText,
                 com.involta.voice.words.Learned.MIN_COUNT)
     }
 }

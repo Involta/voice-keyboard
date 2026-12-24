@@ -22,7 +22,7 @@ class ToolbarView(
     context: Context,
     private val onWord: (String) -> Unit,
     private val onClip: () -> Unit,
-    /** Свайп по строке: −1 — влево, +1 — вправо (окно отладки подсказок). */
+    /** Свайп по строке: −1 — влево (отменить автозамену), +1 — вправо (окно отладки), как по клавишам. */
     private val onSwipe: (Int) -> Unit = {},
     /** Тап по плашке нейросети ✦ — заменить слово. */
     private val onFix: () -> Unit = {},
