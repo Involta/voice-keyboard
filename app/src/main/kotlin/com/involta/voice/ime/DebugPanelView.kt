@@ -19,6 +19,7 @@ import android.text.style.TypefaceSpan
 import android.view.MotionEvent
 import android.view.View
 import com.involta.voice.words.Explanation
+import com.involta.voice.words.ExplanationText
 import com.involta.voice.words.DebugTable
 import com.involta.voice.words.HelpText
 import com.involta.voice.words.Suggester
@@ -27,7 +28,8 @@ import kotlin.math.abs
 
 /**
  * Окно отладки подсказок над клавиатурой (тёмная панель): таблица касаний в dp, кандидаты с
- * числами, решение об автозамене; «?» — карточка «Как читать»; шестерёнка — настройки клавиатуры.
+ * числами, решение об автозамене; «?» — карточка «Как читать»; шестерёнка — настройки клавиатуры;
+ * «поделиться» — файл JSON о слове ([DebugShare]); видна всегда, делиться нечем — касание ничего не делает.
  * Закрыть — ✕ или свайп влево по окну (сборка 325). Только показ: на подсказки не влияет.
  */
 @SuppressLint("ViewConstructor")
@@ -36,6 +38,8 @@ class DebugPanelView(
     private val onClose: () -> Unit,
     /** Шестерёнка в шапке (слева от «?») — настройки клавиатуры. */
     private val onSettings: () -> Unit = {},
+    /** «Поделиться» (слева от шестерёнки) — файл JSON о слове в окне. */
+    private val onShare: () -> Unit = {},
 ) : View(context) {
     private val dp = resources.displayMetrics.density
 
@@ -51,9 +55,13 @@ class DebugPanelView(
     var noAutocorrect: String? = null
         private set
 
+    /** Есть чем поделиться: разбор слова в поле, где ведётся лог (не пароль, не адрес и не почта). */
+    private var shareable = false
+
     /** Причина, заметка и разбор — за один раз; не изменились — окно не перестраивается. */
-    fun show(noAutocorrect: String?, note: String?, explanation: Explanation?) {
-        if (noAutocorrect == this.noAutocorrect && note == this.note && explanation == this.explanation) return
+    fun show(noAutocorrect: String?, note: String?, explanation: Explanation?, shareable: Boolean) {
+        if (noAutocorrect == this.noAutocorrect && note == this.note && explanation == this.explanation && shareable == this.shareable) return
+        this.shareable = shareable
         this.noAutocorrect = noAutocorrect
         this.note = note
         this.explanation = explanation
@@ -100,6 +108,9 @@ class DebugPanelView(
     /** Шестерёнка — в шапке слева от «?», тот же круг: таблицы ниже шапки, ей не мешает. */
     private fun gearBtn() = RectF(width - pad - 6 * btnR - 16 * dp, pad - 4 * dp, width - pad - 4 * btnR - 16 * dp, pad - 4 * dp + 2 * btnR)
     private val gear = GearIcon()
+    /** «Поделиться» — слева от шестерёнки, тот же круг и зазор. */
+    private fun shareBtn() = RectF(width - pad - 8 * btnR - 24 * dp, pad - 4 * dp, width - pad - 6 * btnR - 24 * dp, pad - 4 * dp + 2 * btnR)
+    private val shareIcon = context.getDrawable(com.involta.voice.R.drawable.vk_share)!!.mutate().apply { setTint(WHITE) }
     private fun closeBtn() = RectF(width - pad - 2 * btnR, pad - 4 * dp, width - pad.toFloat(), pad - 4 * dp + 2 * btnR)
 
     private fun maxHeight() = (resources.displayMetrics.heightPixels * 0.42f).toInt()
@@ -133,13 +144,12 @@ class DebugPanelView(
     /** Строка окна: высота и как её нарисовать от [top]. */
     private class Line(val height: Float, val draw: (Canvas, Float) -> Unit)
 
-    private enum class Align { LEFT, CENTER }
-
-    /** Ячейка строки: [x] — доля ширины окна (центр столбца или левый край). */
-    private class Cell(val text: String, val x: Float, val align: Align = Align.CENTER, val color: Int = WHITE, val bold: Boolean = false)
+    /** Строка таблицы: ячейки ([DebugTable.Cell]), цвет и жирность. */
+    private class Cells(val cells: List<DebugTable.Cell>, val color: Int = WHITE, val bold: Boolean = false)
 
     private var lines: List<Line>? = null
     private var linesWidth = 0
+    private var linesHeight = 0
     private var contentHeight = 0f
 
     private val mono = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = com.involta.voice.Volki.typeface(context); color = WHITE }
@@ -150,74 +160,62 @@ class DebugPanelView(
 
     private fun autocorrectHere() = noAutocorrect == null
 
-    private fun touchRows(x: Explanation): List<List<Cell>> {
-        val head = DebugTable.touchHeader().map { Cell(it.text, it.x, color = BLUE, bold = true) }
-        val rows = DebugTable.touches(x, autocorrectHere()).map { r ->
-            val color = when { r.changed -> RED; r.miss -> ORANGE; else -> WHITE }
-            DebugTable.touchCells(r).map { Cell(it.text, it.x, color = color) }
+    private fun touchRows(x: Explanation): List<Cells> =
+        listOf(Cells(DebugTable.touchHeader(), BLUE, true)) + DebugTable.touches(x, autocorrectHere()).map { r ->
+            Cells(DebugTable.touchCells(r), when { r.changed -> RED; r.miss -> ORANGE; else -> WHITE })
         }
-        return listOf(head) + rows
-    }
 
-    private fun candidateRows(x: Explanation): List<List<Cell>> {
-        val head = DebugTable.candidateHeader().map { Cell(it.text, it.x, if (it.left) Align.LEFT else Align.CENTER, BLUE, true) }
-        // Без строки набранного слова «(набрано)» (сборка 320); лучший — зелёным жирным.
-        val rows = DebugTable.candidates(x, autocorrectHere(), withTyped = false).map { r ->
-            val color = if (r.winner) GREEN else WHITE
-            // Числа — центром ровно под центром заголовка столбца (те же доли, что у заголовка).
-            DebugTable.candidateCells(r, WORD_CHARS).map { Cell(it.text, it.x, if (it.left) Align.LEFT else Align.CENTER, color, r.winner) }
+    /** Замена, которую поставит пробел, — зелёным жирным; без замены зелёной строки нет. */
+    private fun candidateRows(x: Explanation): List<Cells> =
+        listOf(Cells(DebugTable.candidateHeader(), BLUE, true)) + DebugTable.candidates(x, autocorrectHere()).map { r ->
+            Cells(DebugTable.candidateCells(r, WORD_CHARS), if (r.put) GREEN else WHITE, r.put)
         }
-        return listOf(head) + rows
-    }
 
-    /**
-     * Размер шрифта, при котором все ячейки таблиц помещаются в свои столбцы (не больше
-     * обычного [TEXT_SP]): ширина столбца — до соседних.
-     */
-    private fun fitSize(w: Int, tables: List<List<List<Cell>>>): Float {
+    /** Размер шрифта таблиц: столбцы по центру не слипаются и не выходят за края (не больше [TEXT_SP]). */
+    private fun fitSize(w: Int, tables: List<List<Cells>>): Float {
         val base = TEXT_SP * resources.displayMetrics.scaledDensity
-        var k = 1f
-        for (t in tables) for (row in t) for ((i, c) in row.withIndex()) {
-            val xs = row.map { it.x * w }
-            val x = xs[i]
-            val prev = if (i > 0) xs[i - 1] else 0f
-            val next = if (i + 1 < xs.size) xs[i + 1] else w - pad / 2
-            val room = when (c.align) {
-                Align.LEFT -> next - x - (if (i + 1 < row.size && row[i + 1].align == Align.CENTER) 0f else 4 * dp)
-                Align.CENTER -> 2 * minOf(x - prev, next - x) - 6 * dp
+        mono.textSize = base; monoBold.textSize = base
+        return base * tables.minOfOrNull { t ->
+            DebugTable.scale(t.map { it.cells to it.bold }, w.toFloat(), GAP * dp) { s, bold -> paint(bold, WHITE).measureText(s) }
+        }.let { it ?: 1f }
+    }
+
+    /** Строка таблицы от [base]: слово длиннее своего места — мельче, а совсем длинное — с многоточием. */
+    private fun drawCells(c: Canvas, row: Cells, w: Int, base: Float) {
+        val p = paint(row.bold, row.color)
+        val size = p.textSize
+        for (cell in row.cells) {
+            if (cell.text.isEmpty()) continue
+            var text = cell.text
+            if (cell.left) {
+                val room = DebugTable.room(row.cells, cell, w.toFloat(), GAP * dp) { p.measureText(it.text) / 2 }
+                val need = p.measureText(text)
+                if (need > room) p.textSize = size * (room / need).coerceAtLeast(MIN_CELL)
+                text = android.text.TextUtils.ellipsize(text, p, room + 1f, android.text.TextUtils.TruncateAt.END).toString()
             }
-            if (c.align == Align.LEFT && i + 1 < row.size && row[i + 1].align == Align.CENTER) {
-                // Слева от столбца по центру: место — до левого края его текста (≈ половина столбца).
-                val p = paint(c.bold, c.color).apply { textSize = base }
-                val need = p.measureText(c.text) + p.measureText(row[i + 1].text) / 2 + 6 * dp
-                if (need > next - x) k = minOf(k, (next - x) / need)
-                continue
-            }
-            val p = paint(c.bold, c.color).apply { textSize = base }
-            val m = p.measureText(c.text)
-            if (m > room && m > 0f) k = minOf(k, room / m)
+            p.textAlign = if (cell.left) Paint.Align.LEFT else Paint.Align.CENTER
+            c.drawText(text, cell.x * w, base, p)
+            p.textSize = size
         }
-        return base * k.coerceAtLeast(0.6f)
+        p.textAlign = Paint.Align.LEFT
     }
 
     private fun buildLines(w: Int): List<Line> {
-        lines?.let { if (linesWidth == w) return it }
+        lines?.let { if (linesWidth == w && linesHeight == height) return it }
         val x = explanation
         val touch = x?.takeIf { it.letters.isNotEmpty() }?.let { touchRows(it) }
         val cands = x?.takeIf { !it.touchesOnly }?.let { candidateRows(it) }
         val size = fitSize(w, listOfNotNull(touch, cands))
         mono.textSize = size
         monoBold.textSize = size
-        val lh = size * 1.85f
+        // Высота строки — от высоты окна (не от слова: при наборе строки не прыгают): таблица кандидатов, итог с
+        // четырьмя проверками и касания слова из шести букв видны без прокрутки.
+        val gapH = size * 0.4f
+        val lh = ((height - (2 * btnR + 8 * dp) - pad - 2 * gapH) / FIT_ROWS).coerceIn(size * 1.28f, size * 1.6f)
         val out = ArrayList<Line>()
-        fun cells(row: List<Cell>, ruleBelow: Boolean = false) = out.add(Line(lh) { c, top ->
+        fun cells(row: Cells, ruleBelow: Boolean = false) = out.add(Line(lh) { c, top ->
             val base = top + lh / 2 - (mono.descent() + mono.ascent()) / 2
-            for (cell in row) {
-                val p = paint(cell.bold, cell.color)
-                p.textAlign = if (cell.align == Align.CENTER) Paint.Align.CENTER else Paint.Align.LEFT
-                c.drawText(cell.text, cell.x * w, base, p)
-                p.textAlign = Paint.Align.LEFT
-            }
+            drawCells(c, row, w, base)
             if (ruleBelow) c.drawLine(pad, top + lh - 1 * dp, w - pad, top + lh - 1 * dp, rule)
         })
         fun gap(h: Float) = out.add(Line(h) { _, _ -> })
@@ -226,36 +224,42 @@ class DebugPanelView(
             val l = StaticLayout.Builder.obtain(text, 0, text.length, p, (w - 2 * pad).toInt().coerceAtLeast(1)).build()
             out.add(Line(l.height + lh - size * 1.2f) { c, top -> c.save(); c.translate(pad, top + (lh - size * 1.2f) / 2); l.draw(c); c.restore() })
         }
-        // Заголовок — слева от кнопок (шестерёнка, «?», «×»); длинный — с многоточием до шестерёнки.
+        // Заголовок — слева от кнопок («поделиться», шестерёнка, «?», «×»); длинный — с многоточием до первой из них.
         val title = "Отладка: «${x?.typed?.lowercase().orEmpty()}»"
         out.add(Line(2 * btnR + 8 * dp) { c, top ->
             val p = paint(true, WHITE)
-            val room = (w - pad - 6 * btnR - 16 * dp) - pad - 8 * dp
+            val left = w - pad - 8 * btnR - 24 * dp
+            val room = left - pad - 8 * dp
             val t = android.text.TextUtils.ellipsize(title, p, room.coerceAtLeast(0f), android.text.TextUtils.TruncateAt.END).toString()
             c.drawText(t, pad, top + btnR - (p.descent() + p.ascent()) / 2, p)
         })
-        note?.let { para(it, GREY) }
-        if (touch != null) {
-            cells(touch[0], ruleBelow = true)
-            for (r in touch.drop(1)) cells(r)
-            // Списки букв по касаниям: первая — куда попал палец (жирным), мимо клавиш — жёлтым.
-            gap(size * 0.4f)
-            cells(listOf(Cell("Буквы по касаниям, dp:", WORD_X, Align.LEFT, BLUE, true)))
-            val chosen = DebugTable.touches(x!!, autocorrectHere()).map { it.chosen }
-            x.letters.forEachIndexed { i, l -> keysLine(out, w, lh, i + 1, l, chosen.getOrNull(i)) }
-        }
+        if (x == null) note?.let { para(it, GREY) }
         if (x != null && cands != null) {
-            gap(size * 0.4f)
             for (r in cands) cells(r)
         }
         if (x != null) {
             // Итог: «Автозамена: да / нет» и условия: ✓ — выполнено, ✕ — из-за чего замены нет.
             val v = DebugTable.verdict(x, noAutocorrect)
-            gap(size * 0.4f)
+            gap(gapH)
             para(if (v.yes) "Автозамена: да" else "Автозамена: нет", if (v.yes) GREEN else RED, bold = true)
-            for (item in v.items) mark(out, w, lh, size, item.ok, item.text)
+            // Две колонки: название проверки и числа; ширина первой — по самому длинному названию.
+            val names = v.items.maxOfOrNull { if (it.name.isEmpty()) 0f else mono.measureText(it.name) + 10 * dp } ?: 0f
+            for (item in v.items) mark(out, w, lh, size, item, names)
+        }
+        // Касания — ниже: сверху то, что поставит пробел, и почему (сборка 335).
+        if (x != null) note?.let { gap(size * 0.4f); para(it, GREY) }
+        if (touch != null) {
+            gap(gapH)
+            cells(touch[0], ruleBelow = true)
+            for (r in touch.drop(1)) cells(r)
+            // Списки букв по касаниям: первая — куда попал палец (жирным), мимо клавиш — жёлтым.
+            gap(size * 0.4f)
+            cells(Cells(listOf(DebugTable.Cell("Буквы по касаниям, dp:", WORD_X, left = true)), BLUE, true))
+            val chosen = DebugTable.touches(x!!, autocorrectHere()).map { it.chosen }
+            x.letters.forEachIndexed { i, l -> keysLine(out, w, lh, i + 1, l, chosen.getOrNull(i)) }
         }
         linesWidth = w
+        linesHeight = height
         contentHeight = out.sumOf { it.height.toDouble() }.toFloat() + 2 * pad
         return out.also { lines = it }
     }
@@ -288,17 +292,20 @@ class DebugPanelView(
         })
     }
 
-    /** Условие: «✓ текст» зелёным или «✕ текст» красным, длинное — с переносом под текст. */
-    private fun mark(out: MutableList<Line>, w: Int, lh: Float, size: Float, ok: Boolean, text: String) {
-        val color = if (ok) GREEN else RED
-        val sign = if (ok) "✓" else "✕"
+    /** Проверка: ✓ зелёным, ✓ жёлтым (правило), ✕ красным, название и — отступив [names] — числа; длинные — с переносом под числа. */
+    private fun mark(out: MutableList<Line>, w: Int, lh: Float, size: Float, item: Explanation.Check, names: Float) {
+        val text = item.text
+        val color = if (!item.ok) RED else if (item.rule) ORANGE else GREEN
+        val sign = if (item.ok) "✓" else "✕"
         val p = TextPaint(paint(false, color))
-        val indent = p.measureText("✓  ")
+        val head = p.measureText("✓  ")
+        val indent = head + if (item.name.isEmpty()) 0f else names
         val l = StaticLayout.Builder.obtain(text, 0, text.length, p, (w - 2 * pad - indent).toInt().coerceAtLeast(1)).build()
         val inset = (lh - size * 1.2f) / 2
         out.add(Line(l.height + lh - size * 1.2f) { c, top ->
             val sp = paint(false, color)
             c.drawText(sign, pad, top + inset - sp.ascent(), sp)
+            if (item.name.isNotEmpty()) c.drawText(item.name, pad + head, top + inset - sp.ascent(), sp)
             c.save(); c.translate(pad + indent, top + inset); l.draw(c); c.restore()
         })
     }
@@ -317,7 +324,7 @@ class DebugPanelView(
     private fun helpSpans(): List<CharSequence?> {
         val out = ArrayList<CharSequence?>()
         var sb = SpannableStringBuilder()
-        for (p in HelpText.parts(explanation?.candidates?.firstOrNull())) when (p.style) {
+        for (p in HelpText.parts(explanation)) when (p.style) {
             HelpText.Style.PICTURE -> { out.add(sb.trimEnd()); out.add(null); sb = SpannableStringBuilder() }
             HelpText.Style.SUBHEAD -> sb.head(p.text + "\n", INK, 1f)
             HelpText.Style.CAPTION -> {
@@ -363,6 +370,7 @@ class DebugPanelView(
         } else {
             var top = pad - 4 * dp - scroll
             for (line in buildLines(width)) { line.draw(canvas, top); top += line.height }
+            drawShareBtn(canvas, shareBtn())
             drawGearBtn(canvas, gearBtn())
             drawHelp(canvas, helpBtn())
             drawCross(canvas, closeBtn(), WHITE, BTN)
@@ -382,6 +390,14 @@ class DebugPanelView(
         canvas.drawCircle(r.centerX(), r.centerY(), btnR, btn)
         btn.color = WHITE
         gear.draw(canvas, btn, r.centerX(), r.centerY(), btnR * 0.6f)
+    }
+
+    private fun drawShareBtn(canvas: Canvas, r: RectF) {
+        btn.color = BTN
+        canvas.drawCircle(r.centerX(), r.centerY(), btnR, btn)
+        val s = btnR * 0.68f
+        shareIcon.setBounds((r.centerX() - s).toInt(), (r.centerY() - s).toInt(), (r.centerX() + s).toInt(), (r.centerY() + s).toInt())
+        shareIcon.draw(canvas)
     }
 
     private fun drawCross(canvas: Canvas, r: RectF, color: Int, fill: Int?) {
@@ -423,6 +439,7 @@ class DebugPanelView(
                     grow(closeBtn()).contains(ev.x, ev.y) -> if (help) toggleHelp() else onClose()
                     !help && grow(helpBtn()).contains(ev.x, ev.y) -> toggleHelp()
                     !help && grow(gearBtn()).contains(ev.x, ev.y) -> onSettings()
+                    !help && shareable && grow(shareBtn()).contains(ev.x, ev.y) -> onShare()
                 }
             }
         }
@@ -454,7 +471,12 @@ class DebugPanelView(
         private const val PIC_GAP = 6f
 
         /** Обычный размер текста таблиц; на узком экране — меньше, чтобы столбцы поместились. */
-        const val TEXT_SP = 12f
+        const val TEXT_SP = 11.5f
+        /** Зазор между столбцами, dp; слово уменьшается не больше чем до этой доли шрифта. */
+        private const val GAP = 5f
+        private const val MIN_CELL = 0.72f
+        /** Строк, которые должны поместиться: 6 кандидатов с заголовком, итог, 4 проверки, 7 касаний с заголовком. */
+        private const val FIT_ROWS = 18f
 
         /** Столбцы таблиц — общие с логом подсказок ([DebugTable]). */
         private val TOUCH_X = DebugTable.TOUCH_X

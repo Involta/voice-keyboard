@@ -8,8 +8,8 @@ data class GridOptions(
 /**
  * Построение листов клавиш (раскладка и пропорции — как у клавиатуры iPhone):
  * - буквы: [ряд цифр плоский], три ряда букв, внизу звёздочка (открывает «123»), «,», пробел, «.», Enter;
- * - «123»: [тот же ряд цифр плоский], [ ] { } # % ^ * + =, - / : ; ( ) ₽ & @ ", _ < > ? ! ' и ⌫,
- *   нижний ряд как на буквах с «АБВ». Других листов знаков нет.
+ * - «123»: [тот же ряд цифр плоский], [ ] { } # % ^ * + =, - / : ; ( ) ₽ & @ ", смайлик (эмодзи),
+ *   _ < > ? ! ' и ⌫, нижний ряд как на буквах с «АБВ». Других листов знаков нет.
  * Ширина листа — в долях клавиши: русские буквы — 11, остальное — 10.
  */
 object Sheets {
@@ -30,9 +30,7 @@ object Sheets {
         "-" to "– — •", "/" to "\\", "&" to "§", "." to "…", "?" to "¿", "!" to "¡",
         "'" to "‘ ’ `", "\"" to "„ “ ” « »", "%" to "‰", "*" to "°",
         "₽" to "$ € £ ¥ ₩ ₹", "$" to "€ £ ¥ ₩ ₹", "=" to "≈ ≠",
-    ).mapValues { it.value.split(' ') } +
-        // «_» на месте прежнего смайлика: долгое нажатие открывает эмодзи.
-        ("_" to listOf(MORE_EMOJI))
+    ).mapValues { it.value.split(' ') }
 
     private val symbols = listOf("-/:;()₽&@\"")
     /** Ряд клавиш «123» под плоским рядом цифр (на месте клавиш 1–0). */
@@ -40,9 +38,8 @@ object Sheets {
     /** ⇧ и ⌫ английской раскладки, в колонках листа шириной 10: (120,75 + зазор 16,24) / колонка 106,03. */
     private const val EN_SIDE = 1.292f
 
-    /** Третий ряд клавиш «123»: «_» на месте переключателя, пять широких знаков, ⌫. */
-    private const val PUNCT_FIRST = "_"
-    private const val PUNCT = "<>?!'"
+    /** Третий ряд клавиш «123»: смайлик на месте переключателя, шесть знаков, ⌫. */
+    private const val PUNCT = "_<>?!'"
 
     /**
      * Где был смайлик нижнего ряда листа «123» (как у iPhone, px на ширине 1080: «АБВ» 115,25,
@@ -58,12 +55,12 @@ object Sheets {
     private val lettersBottomShares = listOf(131.49f, 116f, 463.57f, 116f, 232f)
 
     /**
-     * Третий ряд «123» (px на ширине 1080, с зазором 16,24): «_» 120,75, отступ 38,05, пять знаков
-     * по 132,3, отступ 38,05, ⌫ 120,75. Отступ — сверх обычного зазора.
+     * Третий ряд «123» (px на ширине 1080, с зазором 16,24): смайлик 120,75, отступ 38,05, шесть
+     * знаков на месте прежних пяти по 132,3, отступ 38,05, ⌫ 120,75. Отступ — сверх обычного зазора.
      */
     private const val PUNCT_SIDE = 120.75f + 16.24f
     private const val PUNCT_GAP = 38.05f - 16.24f
-    private const val PUNCT_KEY = 132.3f + 16.24f
+    private const val PUNCT_KEY = (132.3f + 16.24f) * 5f / 6f
 
     fun build(sheet: Sheet, lang: Lang, options: GridOptions = GridOptions()): Grid = when (sheet) {
         Sheet.LETTERS -> letters(lang, options)
@@ -103,7 +100,7 @@ object Sheets {
 
     /**
      * Лист «123»: плоский ряд цифр (как на буквах), [ ] { } # % ^ * + =, - / : ; ( ) ₽ & @ ",
-     * _ < > ? ! ' и ⌫, нижний ряд как на буквах с «АБВ». Без ряда цифр (настройка) на месте
+     * смайлик, _ < > ? ! ' и ⌫, нижний ряд как на буквах с «АБВ». Без ряда цифр (настройка) на месте
      * скобок — цифры клавишами, чтобы цифры были.
      */
     private fun symbols(lang: Lang, options: GridOptions): Grid {
@@ -117,13 +114,13 @@ object Sheets {
         return Grid(Sheet.SYMBOLS, lang, lines)
     }
 
-    /** «_», пять широких знаков < > ? ! ' и ⌫; по краям — отступы до знаков. */
+    /** Смайлик, шесть знаков _ < > ? ! ' и ⌫; по краям — отступы до знаков. */
     private fun punctRow(wide: Float): List<Cell> {
         val k = wide / (2 * PUNCT_SIDE + 2 * PUNCT_GAP + PUNCT.length * PUNCT_KEY)
         val key = PUNCT_KEY * k
         val side = PUNCT_SIDE * k
         val gap = PUNCT_GAP * k
-        return keys(PUNCT_FIRST).map { it.copy(span = side) } + Cell(Tap.Blank, gap) +
+        return listOf(Cell(Tap.Emoji, side), Cell(Tap.Blank, gap)) +
             keys(PUNCT).map { it.copy(span = key) } +
             listOf(Cell(Tap.Blank, gap), Cell(Tap.Erase, side))
     }

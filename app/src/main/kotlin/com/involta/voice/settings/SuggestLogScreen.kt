@@ -267,6 +267,15 @@ private fun HelpButton(open: () -> Unit) {
     }
 }
 
+/** «Поделиться» файлом JSON о слове — тот же круг, что у «?». */
+@Composable
+private fun ShareButton(share: () -> Unit) {
+    Box(Modifier.padding(end = 8.dp).size(32.dp).background(Color(0xFF5F6368), androidx.compose.foundation.shape.CircleShape)
+        .clickable(onClickLabel = "Поделиться", onClick = share), contentAlignment = Alignment.Center) {
+        Icon(painterResource(R.drawable.vk_share), "Поделиться", tint = Color.White, modifier = Modifier.size(20.dp))
+    }
+}
+
 /** «слово / слова / слов» для числа [n]. */
 private fun words(n: Int): String {
     val d = n % 100
@@ -323,7 +332,7 @@ private fun RecordRow(r: SuggestLogView.Record) {
 @Composable
 private fun RecordDetail(r: SuggestLogView.Record, back: () -> Unit) {
     var help by remember { mutableStateOf(false) }
-    if (help) { HelpScreen(HelpText.parts(r.explanation.candidates.firstOrNull())) { help = false }; return }
+    if (help) { HelpScreen(HelpText.parts(r.explanation)) { help = false }; return }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(back) { Icon(painterResource(R.drawable.vk_back), "Назад") }
@@ -333,6 +342,8 @@ private fun RecordDetail(r: SuggestLogView.Record, back: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = outcomeColor(r.outcome) ?: MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // Справка «Как читать» — как кнопка «?» в окне отладки.
+            val context = LocalContext.current
+            ShareButton { com.involta.voice.ime.DebugShare.share(context, com.involta.voice.words.DebugExport.Word.logged(r)) }
             HelpButton { help = true }
         }
         // Текст разбора прокручивается в оставшейся высоте; клавиатура с точками — закреплена снизу.
@@ -347,11 +358,20 @@ private fun RecordDetail(r: SuggestLogView.Record, back: () -> Unit) {
                 // Кегль каждой таблицы: все ячейки помещаются между соседними столбцами.
                 val tableSize = remember(lines, widthPx) {
                     lines.filter { it.cells != null }.groupBy { l -> l.cells!!.map { it.x } }.mapValues { (_, rows) ->
-                        DETAIL_SP * fitCells(rows, widthPx.toFloat()) { text, bold ->
+                        DETAIL_SP * DebugTable.scale(rows.map { it.cells!! to style(it.kind).second }, widthPx.toFloat(), widthPx * CELL_GAP) { text, bold ->
                             measurer.measure(text, TextStyle(fontFamily = volki, fontSize = DETAIL_SP.sp,
                                 fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal), softWrap = false).size.width.toFloat()
                         }
                     }
+                }
+                // Заголовки кандидатов — тем же кеглем, что у таблицы касаний (разрядка у обеих одна, из темы):
+                // при обычном кегле «частота» и «правило» почти слипаются.
+                val touchSize = tableSize[DebugTable.TOUCH_X]
+                // Название проверки — столбец по самому длинному.
+                val density = LocalDensity.current
+                val nameWidth = remember(lines) {
+                    val px = lines.mapNotNull { it.check?.name }.maxOfOrNull { measurer.measure(it, TextStyle(fontFamily = volki, fontSize = DETAIL_SP.sp), softWrap = false).size.width } ?: 0
+                    with(density) { px.toDp() } + 10.dp
                 }
                 Column(Modifier.fillMaxWidth()) {
                     for (l in lines) {
@@ -359,7 +379,17 @@ private fun RecordDetail(r: SuggestLogView.Record, back: () -> Unit) {
                         val weight = if (bold) FontWeight.Bold else FontWeight.Normal
                         val cells = l.cells
                         if (cells != null) {
-                            CellsLine(cells, color, weight, tableSize.getValue(cells.map { it.x }))
+                            val own = tableSize.getValue(cells.map { it.x })
+                            CellsLine(cells, color, weight, if (l.kind == ExplanationText.Kind.HEADER && touchSize != null) minOf(own, touchSize) else own)
+                            continue
+                        }
+                        val check = l.check
+                        if (check != null) {
+                            Row(Modifier.fillMaxWidth()) {
+                                Text(if (check.ok) "✓" else "✕", color = color, fontFamily = volki, fontSize = DETAIL_SP.sp, modifier = Modifier.width(18.dp))
+                                Text(check.name, color = color, fontFamily = volki, fontSize = DETAIL_SP.sp, letterSpacing = 0.sp, softWrap = false, modifier = Modifier.width(nameWidth))
+                                Text(check.text, color = color, fontFamily = volki, fontSize = DETAIL_SP.sp, modifier = Modifier.weight(1f))
+                            }
                             continue
                         }
                         // Строка таблицы не переносится (столбцы ровные): не влезает — мельче, как в окне отладки.
@@ -384,57 +414,52 @@ private fun RecordDetail(r: SuggestLogView.Record, back: () -> Unit) {
 private fun style(kind: ExplanationText.Kind): Pair<Color, Boolean> = when (kind) {
     ExplanationText.Kind.TITLE -> Color(0xFFE8EAED) to true
     ExplanationText.Kind.HEADER -> Color(0xFF8AB4F8) to true
-    ExplanationText.Kind.TEXT, ExplanationText.Kind.OK -> Color(0xFFE8EAED) to false
+    ExplanationText.Kind.TEXT -> Color(0xFFE8EAED) to false
+    ExplanationText.Kind.OK -> Color(0xFF81C995) to false
     ExplanationText.Kind.MUTED -> Color(0xFF9AA0A6) to false
     ExplanationText.Kind.BEST, ExplanationText.Kind.AUTO -> Color(0xFF81C995) to true
     ExplanationText.Kind.CONTESTED, ExplanationText.Kind.BAD, ExplanationText.Kind.CHANGED -> Color(0xFFF28B82) to false
-    ExplanationText.Kind.MISS -> Color(0xFFFDD663) to false
+    ExplanationText.Kind.MISS, ExplanationText.Kind.RULE -> Color(0xFFFDD663) to false
     ExplanationText.Kind.NO_AUTO -> Color(0xFFFDD663) to true
 }
 
-/**
- * Во сколько раз уменьшить кегль, чтобы ячейки строк [rows] не наезжали друг на друга и не
- * выходили за края ширины [width]: [measure] — ширина текста при обычном кегле.
- */
-private fun fitCells(rows: List<ExplanationText.Line>, width: Float, measure: (String, Boolean) -> Float): Float {
-    val gap = width * 0.012f
-    var k = 1f
-    for (l in rows) {
-        val bold = l.kind == ExplanationText.Kind.HEADER || l.kind == ExplanationText.Kind.BEST
-        val cells = l.cells!!
-        val w = cells.map { measure(it.text, bold) }
-        fun leftOf(i: Int) = if (cells[i].left) 0f else w[i] / 2
-        fun rightOf(i: Int) = if (cells[i].left) w[i] else w[i] / 2
-        for (i in cells.indices) {
-            val room = if (i == 0) cells[0].x * width else (cells[i].x - cells[i - 1].x) * width - gap
-            val need = leftOf(i) + if (i == 0) 0f else rightOf(i - 1)
-            if (need > room && need > 0f) k = minOf(k, room / need)
-        }
-        val last = cells.lastIndex
-        val end = (1f - cells[last].x) * width
-        if (rightOf(last) > end) k = minOf(k, end / rightOf(last))
-    }
-    return k.coerceAtLeast(0.5f)
-}
+/** Зазор между столбцами таблиц — доля ширины. */
+private const val CELL_GAP = 0.013f
 
 /** Шрифт приложения (Volki с запасным Inter): таблицы рисуются по ячейкам, моноширинный не нужен. */
 @Composable
 private fun volkiFamily(): FontFamily = com.involta.voice.Volki.family(LocalContext.current)
 
-/** Строка таблицы: каждая ячейка — центром на своей доле ширины (как заголовок столбца), слово — слева. */
+/**
+ * Строка таблицы: каждая ячейка — центром на своей доле ширины (как заголовок столбца), слово — слева;
+ * ему не хватает места до соседней — мельче, совсем длинному — многоточие.
+ */
 @Composable
 private fun CellsLine(cells: List<DebugTable.Cell>, color: Color, weight: FontWeight, size: Float) {
-    Layout(content = {
-        for (c in cells) Text(c.text, color = color, fontFamily = volkiFamily(), fontSize = size.sp,
-            fontWeight = weight, softWrap = false, maxLines = 1)
-    }, modifier = Modifier.fillMaxWidth()) { measurables, constraints ->
+    val measurer = rememberTextMeasurer()
+    val volki = volkiFamily()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
         val w = constraints.maxWidth
-        val placeables = measurables.map { it.measure(androidx.compose.ui.unit.Constraints()) }
-        val h = placeables.maxOfOrNull { it.height } ?: 0
-        layout(w, h) {
-            placeables.forEachIndexed { i, p ->
-                val x = cells[i].x * w
-                p.place((if (cells[i].left) x else x - p.width / 2f).roundToInt(), 0)
+        fun px(text: String) = measurer.measure(text, TextStyle(fontFamily = volki, fontSize = size.sp, fontWeight = weight), softWrap = false).size.width.toFloat()
+        val rooms = cells.map { c -> if (c.left) DebugTable.room(cells, c, w.toFloat(), w * CELL_GAP) { px(it.text) / 2 }.coerceAtLeast(1f) else null }
+        Layout(content = {
+            cells.forEachIndexed { i, c ->
+                val need = if (rooms[i] == null || c.text.isEmpty()) 0f else px(c.text)
+                val k = rooms[i]?.let { if (need > it) (it / need * 0.98f).coerceAtLeast(0.72f) else 1f } ?: 1f
+                Text(c.text, color = color, fontFamily = volki, fontSize = (size * k).sp, letterSpacing = 0.sp,
+                    fontWeight = weight, softWrap = false, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+        }, modifier = Modifier.fillMaxWidth()) { measurables, _ ->
+            val placeables = measurables.mapIndexed { i, it ->
+                it.measure(rooms[i]?.let { r -> androidx.compose.ui.unit.Constraints(maxWidth = r.roundToInt() + 1) } ?: androidx.compose.ui.unit.Constraints())
+            }
+            val h = placeables.maxOfOrNull { it.height } ?: 0
+            layout(w, h) {
+                placeables.forEachIndexed { i, p ->
+                    val x = cells[i].x * w
+                    // Уменьшенный текст — по нижней линии строки.
+                    p.place((if (cells[i].left) x else x - p.width / 2f).roundToInt(), (h - p.height) / 2)
+                }
             }
         }
     }

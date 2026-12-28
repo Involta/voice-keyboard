@@ -11,7 +11,7 @@
 # Environment:
 #   ASSETS_URL      base URL of the GitHub release with the model, dictionaries and SAGE
 #                   (overrides the assets_url line of the lock files)
-#   VERSION_CODE    versionCode of the APK (default 100); VERSION_NAME (default 1.1)
+#   VERSION_CODE    versionCode of the APK (default 100); VERSION_NAME (default 1.2)
 #   INVOLTA_KEYSTORE, INVOLTA_KEYSTORE_PASSWORD, INVOLTA_KEY_ALIAS, INVOLTA_KEY_PASSWORD
 #                   release signing key; without it the APK is signed with a debug key
 #   JOBS            parallel jobs for the native build (default: by CPU count and memory)
@@ -40,17 +40,19 @@ CMAKE_URL=https://github.com/Kitware/CMake/releases/download/v3.31.12/cmake-3.31
 CMAKE_SHA256=0dc2e9a6860f06bf10bd8fadc03e35d9eeb4df46e33763a7e480e987758f385c
 NDK_URL=https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
 NDK_SHA256=59c2f6dc96743b5daf5d1626684640b20a6bd2b1d85b13156b90333741bad5cc
-# ONNX Runtime for sherpa-onnx (voice input): the official Microsoft AAR from Maven Central, unchanged;
-# headers/ and jni/arm64-v8a/libonnxruntime.so are taken from it (sha1 e66a7eab… as published on Maven Central).
+# ONNX Runtime (voice input and SAGE): the official Microsoft sources, tag v1.32.0, built here without
+# telemetry (tools/build-ort.sh) with NDK r28c, the one the official AAR is built with.
 ORT_VERSION=1.32.0
-ORT_AAR_URL=https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/$ORT_VERSION/onnxruntime-android-$ORT_VERSION.aar
-ORT_AAR_SHA256=8e8dbb412ed4939675a157702f0c1e3621b436a645af7f7244536ac20bfad628
+ORT_URL=https://github.com/microsoft/onnxruntime/archive/fab30a46491a40f5e4c968b80e8a59acbbb91b53.tar.gz
+ORT_SHA256=b5e568e990dd07f9f8a48277baeded007db338156d0f2c6fc1e75de4340b0a68
+ORT_NDK_URL=https://dl.google.com/android/repository/android-ndk-r28c-linux.zip
+ORT_NDK_SHA256=dfb20d396df28ca02a8c708314b814a4d961dc9074f9a161932746f815aa552f
 # Installed by sdkmanager (it checks their checksums itself).
 SDK_PACKAGES=("platforms;android-35" "build-tools;35.0.0" "platform-tools")
 BUILD_TOOLS=35.0.0
 
-APT_PACKAGES=(ca-certificates curl unzip tar gzip make python3 coreutils findutils)
-MIN_DISK_GB=15
+APT_PACKAGES=(ca-certificates curl unzip tar gzip make ninja-build patch python3 coreutils findutils)
+MIN_DISK_GB=25
 MIN_MEM_GB=6
 
 EMU=false SAGE=true CLEAN=false OFFLINE=false
@@ -143,9 +145,9 @@ fetch() {
 
 if $CLEAN; then
   step "Cleaning build outputs"
-  rm -rf "$CACHE/build" "$CACHE/sherpa-onnx" "$OUT"/*.apk \
+  rm -rf "$CACHE/build" "$CACHE/sherpa-onnx" "$CACHE/onnxruntime" "$OUT"/*.apk \
     "$ROOT"/app/build "$ROOT"/keymodel/build "$ROOT"/voicelab-variants/build "$ROOT"/gigaam-stream/build "$ROOT"/build
-  info "removed .cache/build, .cache/sherpa-onnx, module build directories and old APKs"
+  info "removed .cache/build, .cache/sherpa-onnx, .cache/onnxruntime, module build directories and old APKs"
 fi
 
 step "Tools in .cache/tools"
@@ -178,14 +180,16 @@ if [ ! -f "$NDK/build/cmake/android.toolchain.cmake" ] || [ "$(cat "$NDK/.sha256
 fi
 info "NDK: r27c"
 
-fetch "$ORT_AAR_URL" "$ORT_AAR_SHA256" "$TOOLS/dl/onnxruntime-android-$ORT_VERSION.aar"
-ORT_DIR=$TOOLS/onnxruntime-android-$ORT_VERSION
-if [ ! -f "$ORT_DIR/jni/arm64-v8a/libonnxruntime.so" ] || [ "$(cat "$ORT_DIR/.sha256" 2>/dev/null)" != "$ORT_AAR_SHA256" ]; then
-  rm -rf "$ORT_DIR" && mkdir -p "$ORT_DIR"
-  unzip -q "$TOOLS/dl/onnxruntime-android-$ORT_VERSION.aar" 'headers/*' jni/arm64-v8a/libonnxruntime.so -d "$ORT_DIR"
-  echo "$ORT_AAR_SHA256" > "$ORT_DIR/.sha256"
+fetch "$ORT_NDK_URL" "$ORT_NDK_SHA256" "$TOOLS/dl/ndk-r28c.zip"
+ORT_NDK=$TOOLS/android-ndk-r28c
+if [ ! -f "$ORT_NDK/build/cmake/android.toolchain.cmake" ] || [ "$(cat "$ORT_NDK/.sha256" 2>/dev/null)" != "$ORT_NDK_SHA256" ]; then
+  rm -rf "$ORT_NDK"
+  info "unpacking the NDK for ONNX Runtime"
+  unzip -q "$TOOLS/dl/ndk-r28c.zip" -d "$TOOLS"
+  echo "$ORT_NDK_SHA256" > "$ORT_NDK/.sha256"
 fi
-info "ONNX Runtime for sherpa-onnx: $ORT_VERSION (Maven Central AAR)"
+info "NDK for ONNX Runtime: r28c"
+fetch "$ORT_URL" "$ORT_SHA256" "$TOOLS/dl/onnxruntime-$ORT_VERSION.tar.gz"
 
 SDK=$TOOLS/android-sdk
 fetch "$CMDLINE_TOOLS_URL" "$CMDLINE_TOOLS_SHA256" "$TOOLS/dl/cmdline-tools.zip"
@@ -224,8 +228,10 @@ info "installed"
 # ---- Assets from the GitHub release ----
 # lock_assets <lock> <dir>: download every file of the lock into <dir>/<path> and check sha256.
 # The release asset name is the 4th column of the lock line if present (sage-tokens.txt), else the file name.
+# A 4th column starting with https:// is the full address of a file kept in another release
+# (dictionaries.lock: main_ru-v27.dict in v1.2); ASSETS_URL overrides it too (asset name = its last part).
 lock_assets() {
-  local lock=$1 dir=$2 base sha a b c path name
+  local lock=$1 dir=$2 base sha a b c path name url
   base=${ASSETS_URL:-$(tr -d '\r' < "$ROOT/$lock" | awk -F' *= *' '$1 == "assets_url" {print $2}')}
   base=${base%/}
   if [ -z "$base" ]; then
@@ -235,7 +241,11 @@ lock_assets() {
     [[ $sha =~ ^[0-9a-f]{64}$ ]] || continue
     if [[ $a =~ ^[0-9]+$ ]]; then path=$b; else path=$a; fi
     name=${c:-$(basename "$path")}
-    fetch "$base/$name" "$sha" "$dir/$path"
+    url=$base/$name
+    if [[ $name == https://* ]]; then
+      if [ -n "${ASSETS_URL:-}" ]; then url=$base/${name##*/}; else url=$name; fi
+    fi
+    fetch "$url" "$sha" "$dir/$path"
   done < <(tr -d '\r' < "$ROOT/$lock")
 }
 
@@ -248,7 +258,7 @@ else
   info "SAGE model skipped (--no-sage)"
 fi
 # The unit tests read the dictionaries under their APK names (aosp/main_ru.dict and so on).
-while read -r sha path name; do
+while read -r sha path name _; do
   [[ $sha =~ ^[0-9a-f]{64}$ ]] && [[ $name == *.dict ]] || continue
   cp -f "$ASSETS/dictionaries/$path" "$ASSETS/dictionaries/$(dirname "$path")/$name"
 done < <(tr -d '\r' < "$ROOT/dictionaries.lock")
@@ -260,7 +270,28 @@ else
   bash "$ROOT/tools/fetch-volki.sh" "$ASSETS/volki"
 fi
 
-# ---- Native library ----
+# ---- Native libraries ----
+step "ONNX Runtime $ORT_VERSION without telemetry (built from the Microsoft sources)"
+ORT_DIR=$CACHE/onnxruntime
+ORT_ABIS=arm64-v8a
+$EMU && ORT_ABIS="arm64-v8a x86_64"
+ort_stamp="$ORT_SHA256 $ORT_NDK_SHA256 $(sha256sum "$ROOT/tools/build-ort.sh" | cut -d' ' -f1) $ORT_ABIS"
+if [ "$(cat "$ORT_DIR/.stamp" 2>/dev/null)" = "$ort_stamp" ]; then
+  info "already built in $ORT_DIR (use --clean to rebuild)"
+else
+  # Its CMake scripts download the dependencies (GitHub, checked by the hashes in cmake/deps.txt).
+  $OFFLINE && die "ONNX Runtime is not built yet and --offline is set: run build.sh once without it."
+  rm -rf "$CACHE/build/onnxruntime"
+  mkdir -p "$CACHE/build/onnxruntime/src"
+  tar xzf "$TOOLS/dl/onnxruntime-$ORT_VERSION.tar.gz" -C "$CACHE/build/onnxruntime/src" --strip-components=1
+  ORT_SRC=$CACHE/build/onnxruntime/src ANDROID_NDK=$ORT_NDK CMAKE=$TOOLS/cmake/bin/cmake ABIS=$ORT_ABIS \
+    BUILD_DIR=$CACHE/build/onnxruntime/out OUT_DIR=$ORT_DIR JOBS=$JOBS \
+    bash "$ROOT/tools/build-ort.sh"
+  echo "$ort_stamp" > "$ORT_DIR/.stamp"
+  rm -rf "$CACHE/build/onnxruntime"
+fi
+for f in "$ORT_DIR"/jni/*/*.so; do info "$(sha256sum "$f" | cut -c1-16)  ${f#"$ORT_DIR/jni/"}"; done
+
 step "sherpa-onnx (third_party, arm64-v8a, ONNX Runtime $ORT_VERSION, no network)"
 SHERPA_OUT=$CACHE/sherpa-onnx
 # Rebuilt when it was built against another ONNX Runtime (onnxruntime.sha256 written by build-sherpa.sh).
@@ -281,10 +312,11 @@ export VOICELAB_DICT_DIR=$ASSETS/dictionaries
 export VOICELAB_VOLKI_DIR=$ASSETS/volki
 export VOICELAB_MODELS_DIR=$ASSETS/models
 export GIGAAM_SHERPA_DIR=$SHERPA_OUT
+export VOICELAB_ORT_DIR=$ORT_DIR
 export VOICELAB_SAGE=$SAGE
 export VOICELAB_EMU=$EMU
 export VERSION_CODE=${VERSION_CODE:-100}
-export VERSION_NAME=${VERSION_NAME:-1.1}
+export VERSION_NAME=${VERSION_NAME:-1.2}
 # gradlew is run through bash: the file is not executable in git.
 GRADLE=(bash "$ROOT/gradlew" --no-daemon --console=plain)
 $OFFLINE && GRADLE+=(--offline)

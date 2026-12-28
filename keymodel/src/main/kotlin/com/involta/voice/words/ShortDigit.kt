@@ -106,6 +106,13 @@ object ShortDigit {
     /** Обычное слово: написано так же строчными (не имя, не сокращение заглавными), не «не слово», не редкое. */
     fun usable(e: WordDict.Entry, w: String): Boolean = e.word == w && !e.notAWord && e.freq >= (if (w.length <= 2) MIN_FREQ else MIN_FREQ_THREE) && w !in ABBREVIATIONS
 
+    /** Слова словаря под цифрами, которые не подошли ([usable]) — для таблицы отладки (сборка 335). */
+    fun almost(typed: String, spellings: (String) -> List<WordDict.Entry>): List<WordDict.Entry> {
+        var words = listOf("")
+        for (c in typed.lowercase()) words = words.flatMap { w -> (if (c.isDigit()) BELOW[c].orEmpty().toList() else listOf(c)).map { w + it } }
+        return words.mapNotNull { w -> spellings(w).maxByOrNull { it.freq }?.takeIf { e -> spellings(w).none { usable(it, w) } } }
+    }
+
     /** Лучший из [options]: ближе по касанию; при разнице не больше [TIE_DP] — частее. */
     fun best(options: List<Option>): Option? {
         val first = options.firstOrNull() ?: return null

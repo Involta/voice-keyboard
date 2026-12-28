@@ -21,26 +21,65 @@ object DebugTable {
     val TOUCH_X = listOf(0.041f, 0.123f, 0.249f, 0.388f, 0.543f, 0.712f, 0.886f)
 
     /** Кандидаты: слово — от левого края [WORD_X], числа — по центрам столбцов [CAND_X]. */
-    const val WORD_X = 0.027f
-    /** Столбца «связь» нет (сборки 314–315). */
-    val CAND_HEAD = listOf("касания dp", "част", "итог")
-    val CAND_X = listOf(0.46f, 0.64f, 0.82f)
+    const val WORD_X = 0.031f
+    /** Сборка 335: сходство + частота + правило = итог; почему слово не поставлено — строками под таблицей. */
+    val CAND_HEAD = listOf("сходство", "частота", "правило", "итог")
+    val CAND_X = listOf(0.387f, 0.570f, 0.744f, 0.899f)
+    /** Правый край таблицы: слово без чисел занимает место до него. */
+    const val END_X = 0.969f
+
+    /** Причина первой строки в файле экспорта: пробел поставит это слово или оставит набранное. */
+    const val PUT = "ставим"
+    const val TYPED = "набрано"
+    /** Слово, которое поставила бы автозамена, будь она в этом поле включена. */
+    const val OFF_HERE = "автозамены здесь нет"
+    /** Причина окна «автозамена выключена» (проверка «Настройка»). */
+    const val OFF = "автозамена выключена в настройках"
+    /** Слово вернули свайпом: пробел его не заменит (проверка «Отмены»). */
+    const val KEPT = "вы отменили замену этого слова"
 
     fun touchHeader(): List<Cell> = TOUCH_HEAD.mapIndexed { i, h -> Cell(h, TOUCH_X[i]) }
 
     fun touchCells(r: TouchRow): List<Cell> =
         listOf(r.n.toString(), r.pressed, r.xs, r.ys, r.touch, r.hit, r.chosen).mapIndexed { i, t -> Cell(t, TOUCH_X[i]) }
 
-    fun candidateHeader(): List<Cell> = listOf(Cell("Кандидаты:", WORD_X, left = true)) + CAND_HEAD.mapIndexed { i, h -> Cell(h, CAND_X[i]) }
+    fun candidateHeader(): List<Cell> = listOf(Cell("кандидат", WORD_X, left = true)) + CAND_HEAD.mapIndexed { i, h -> Cell(h, CAND_X[i]) }
 
-    /** Строка кандидата: слово слева (у набранного — «(набрано)»), числа — под центрами заголовков. */
+    /** Строка кандидата: слово слева, числа — под центрами заголовков. */
     fun candidateCells(r: CandidateRow, wordChars: Int = 12): List<Cell> {
         // Длинное слово — с многоточием («Monday-Frid…»), чтобы обрезка не выглядела словом.
         val shown = if (r.word.length > wordChars) r.word.take(wordChars - 1) + "…" else r.word
-        val word = if (r.typed) "$shown ${r.edits}" else shown
-        return listOf(Cell(word, WORD_X, left = true)) +
-            listOf(r.cost, r.freq, r.total).mapIndexed { i, t -> Cell(t, CAND_X[i]) }
+        return listOf(Cell(shown, WORD_X, left = true)) +
+            listOf(r.accuracy, r.freq, r.rule, r.total).mapIndexed { i, t -> Cell(t, CAND_X[i]) }
     }
+
+    /**
+     * Во сколько раз уменьшить шрифт таблицы шириной [width], чтобы ячейки по центру не наезжали друг на друга и не
+     * выходили за края: [rows] — ячейки и «жирная ли строка», [gap] — зазор, [measure] — ширина текста обычным
+     * шрифтом. Слово слева подгоняется отдельно ([room]).
+     */
+    fun scale(rows: List<Pair<List<Cell>, Boolean>>, width: Float, gap: Float, measure: (String, Boolean) -> Float): Float {
+        var k = 1f
+        for ((cells, bold) in rows) {
+            val mid = cells.filter { !it.left && it.text.isNotEmpty() }
+            val w = mid.map { measure(it.text, bold) }
+            fun fit(need: Float, room: Float) { if (need > room && need > 0f) k = minOf(k, room / need) }
+            for (i in mid.indices) {
+                if (i > 0) fit((w[i] + w[i - 1]) / 2, (mid[i].x - mid[i - 1].x) * width - gap)
+                else if (cells.first() === mid[0]) fit(w[0] / 2, mid[0].x * width)
+                if (i == mid.lastIndex) fit(w[i] / 2, (1f - mid[i].x) * width)
+            }
+        }
+        return k.coerceAtLeast(MIN_SCALE)
+    }
+
+    /** Место для слова [c] слева — до соседней непустой ячейки; [half] — половина ширины соседней ячейки. */
+    fun room(cells: List<Cell>, c: Cell, width: Float, gap: Float, half: (Cell) -> Float): Float {
+        val next = cells.firstOrNull { !it.left && it.text.isNotEmpty() }
+        return next?.let { it.x * width - half(it) - gap - c.x * width } ?: ((END_X - c.x) * width)
+    }
+
+    const val MIN_SCALE = 0.6f
 
     /**
      * Строка касания: [n] — номер буквы, [pressed] — нажатая буква, [xs]/[ys] — края клавиши,
@@ -111,23 +150,91 @@ object DebugTable {
         }
     }
 
-    /** Строка кандидата; [winner] — слово, которое выбрано (зелёное). */
-    data class CandidateRow(
-        val word: String, val edits: String, val cost: String, val freq: String,
-        val total: String, val winner: Boolean, val typed: Boolean,
-    )
+    /** Баллы со знаком: «+9», «0». */
+    fun plus(n: Int): String = if (n > 0) "+$n" else n.toString().replace('-', '−')
 
-    /** [withTyped] — строка набранного слова с прочерками (лог); окно отладки её не показывает (сборка 320). */
-    fun candidates(x: Explanation, autocorrectHere: Boolean = true, withTyped: Boolean = true): List<CandidateRow> {
-        val win = (if (autocorrectHere) x.decision.autocorrect else null) ?: x.candidates.firstOrNull()?.word
-        val rows = x.candidates.map { c ->
-            CandidateRow(c.word, if (c.bonus > 0) "${c.edits} +${c.bonus}" else c.edits, c.cost.toString(), c.freq.toString(),
-                c.total.toString(), winner = c.word == win, typed = false)
+    /** Частота словаря в баллах с десятыми: «+5,9». */
+    private fun tenths(freq: Int) = "+" + String.format(java.util.Locale.ROOT, "%.1f", maxOf(freq, 0) * Suggester.FREQ_WEIGHT).replace('.', ',')
+
+    private fun points(freq: Int) = Suggester.weighted(maxOf(freq, 0))
+
+    /** Частота [freq] и порог [min] в баллах; порог не пройден, а числа после округления равны — с десятыми. */
+    fun need(freq: Int, min: Int): Pair<String, String> =
+        if (freq < min && points(freq) >= points(min)) tenths(freq) to tenths(min) else plus(points(freq)) to plus(points(min))
+
+    /** Частоты [a] < [b] в баллах; после округления равны — с десятыми. */
+    fun less(a: Int, b: Int): Pair<String, String> = need(a, b)
+
+    /** Частоты [a] против [b] и на сколько нужно больше ([min]); округление обманывает — с десятыми. */
+    fun more(a: Int, b: Int, min: Int): Triple<String, String, String> {
+        val shown = points(a) - points(b) >= points(min)
+        return if (shown == (a - b >= min)) Triple(plus(points(a)), plus(points(b)), points(min).toString())
+            else Triple(tenths(a), tenths(b), tenths(min).drop(1))
+    }
+
+    /** Слово таблицы и его баллы за правило; [total] = сходство + частота + правило. */
+    data class Row(val option: Explanation.Option, val rule: Int, val winner: Boolean) { val total: Int get() = option.total + rule }
+
+    /**
+     * Строки таблицы: первая — то, что вставит пробел ([auto] или набранное), дальше по итогу. Правило —
+     * сколько не хватило первому слову, чтобы обойти лучшее из других на 1; хватает и так — 0. Повторы —
+     * лучшая строка. Набранное слово при замене — только если оно есть в словаре. Строк не больше
+     * [Explanation.MAX_CANDIDATES]: первая, лучшая из других, закреплённые ([Explanation.Option.pinned]) и дальше
+     * по итогу; [all] — все.
+     */
+    fun rows(t: Explanation.Table, auto: String?, all: Boolean = false): List<Row> {
+        val word = auto ?: t.typed.word
+        val best = LinkedHashMap<String, Explanation.Option>()
+        for (o in t.options + (if (auto != null && t.typedKnown) listOf(t.typed) else emptyList())) {
+            val old = best[o.word.lowercase()]
+            if (old == null || o.total > old.total) best[o.word.lowercase()] = o
         }
-        // Набранное слово, если его нет среди кандидатов: с прочерками.
-        val typedRow = if (!withTyped || x.candidates.any { it.word.equals(x.typed, ignoreCase = true) }) emptyList()
-            else listOf(CandidateRow(x.typed.lowercase(), "(набрано)", "–", x.typedFreq?.toString() ?: "–", "–", winner = false, typed = true))
-        return rows + typedRow
+        val found = best.remove(word.lowercase())
+        val win = if (auto == null) t.typed else (t.options.filter { it.word == auto }.maxByOrNull { it.total } ?: found ?: Explanation.Option(auto, 0, 0))
+        val others = best.values.sortedByDescending { it.total }
+        val top = others.firstOrNull()?.total
+        val rule = if (top == null || win.total > top) 0 else top + 1 - win.total
+        val seen = if (all) others else (others.take(1) + others.filter { it.pinned } + others).distinct().take(Explanation.MAX_CANDIDATES - 1).let { s -> others.filter { it in s } }
+        return listOf(Row(win, rule, true)) + seen.map { Row(it, 0, false) }
+    }
+
+    /**
+     * Строка кандидата; [winner] — первая: слово после пробела; [put] — это замена, а не набранное; [why] — почему нет, для экспорта.
+     * [color] — цвет строки, один на окно и журнал: зелёная только замена, набранное
+     * слово без замены — как остальные.
+     */
+    data class CandidateRow(val word: String, val accuracy: String, val freq: String, val rule: String, val total: String, val winner: Boolean, val why: String) {
+        val put: Boolean get() = winner && why == PUT
+        val color: ExplanationText.Kind get() = if (put) ExplanationText.Kind.BEST else ExplanationText.Kind.TEXT
+    }
+
+    fun candidates(x: Explanation, autocorrectHere: Boolean = true): List<CandidateRow> {
+        val auto = if (autocorrectHere) x.decision.autocorrect else null
+        val table = x.table ?: return old(x, auto)
+        return rows(table, auto).map { cells(it, auto) }
+    }
+
+    /** «Почему нет» строки [r]; [auto] — что поставит пробел (null — набранное); в записи лога причины нет — «—». */
+    fun why(r: Row, auto: String?): String = when {
+        r.winner -> if (auto == null) TYPED else PUT
+        r.option.why == PUT -> OFF_HERE
+        else -> r.option.why ?: NONE
+    }
+
+    private fun cells(r: Row, auto: String?) = CandidateRow(r.option.word, r.option.accuracy.toString(), plus(r.option.freq), if (r.rule > 0) "+${r.rule}" else "", r.total.toString(), r.winner, why(r, auto))
+
+    /**
+     * Запись лога до 335: слов таблицы нет, строки — из кандидатов. Дополнения не показываются; всё, что
+     * было в итоге кроме касаний (частота, бонусы, старая «связь»), — в столбце «частота».
+     */
+    private fun old(x: Explanation, auto: String?): List<CandidateRow> {
+        val options = x.candidates.filter { it.source == Explanation.Source.CORRECTION || it.word == auto }.map { Explanation.Option(it.word, it.cost, it.total + it.cost) }
+        val typed = x.candidates.firstOrNull { it.word.equals(x.typed, ignoreCase = true) }?.let { Explanation.Option(x.typed, it.cost, it.total + it.cost) }
+            ?: Explanation.Option(x.typed, 0, Suggester.weighted(x.typedFreq ?: 0))
+        val rows = rows(Explanation.Table(options, typed, x.typedFreq != null), auto).map { cells(it, auto) }
+        // Поставленного слова не было среди записанных кандидатов: его чисел нет.
+        return if (auto == null || options.any { it.word.equals(auto, ignoreCase = true) }) rows
+            else listOf(CandidateRow(auto, NONE, NONE, "", NONE, true, PUT)) + rows.drop(1)
     }
 
     /**
@@ -138,8 +245,12 @@ object DebugTable {
 
     /** Итог по разбору [x]; [noAutocorrect] — почему автозамены в этом поле нет вообще (null — есть). */
     fun verdict(x: Explanation, noAutocorrect: String?): Verdict {
-        if (noAutocorrect != null) return Verdict(false, listOf(Explanation.Check(false, noAutocorrect)))
         val yes = x.decision.autocorrect != null
+        if (noAutocorrect != null) {
+            val here = Explanation.Check(false, noAutocorrect, name = when (noAutocorrect) { OFF -> "Настройка"; KEPT -> "Отмены"; else -> "Поле" })
+            // Замены не было бы и без запрета — видны и её причины.
+            return Verdict(false, listOf(here) + if (yes) emptyList() else x.decision.why)
+        }
         // Старые разборы (без списка) — по условиям лога.
         val all = x.decision.why.ifEmpty { x.decision.checks.map { Explanation.Check(it.ok, it.text) } }
         if (yes) return Verdict(true, all.filter { it.ok })

@@ -65,7 +65,7 @@ class KeyTextFitCheck {
                 is Tap.Type -> {
                     for (c in KeyText.display(t.text) + t.text.uppercase()) assertTrue("«$c» на клавише", font.canDisplay(c))
                     // Варианты долгого нажатия в обоих регистрах.
-                    for (v in t.more - MORE_EMOJI) for (c in v + ShiftLatch.upper(v)) assertTrue("«$c» у «${t.text}»", font.canDisplay(c))
+                    for (v in t.more) for (c in v + ShiftLatch.upper(v)) assertTrue("«$c» у «${t.text}»", font.canDisplay(c))
                 }
                 is Tap.Page -> for (c in t.label) assertTrue("«$c» в «${t.label}»", font.canDisplay(c))
                 else -> {}

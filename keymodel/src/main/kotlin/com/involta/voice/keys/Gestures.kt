@@ -29,18 +29,21 @@ object DoubleEnter {
 }
 
 /**
- * Свайп по клавишам: вниз — убрать клавиатуру, влево — отменить автозамену, вправо — окно
- * отладки (сборка 325). Нажатие, с которого он начался, отменяется. Не с пробела (там курсор)
- * и не с ⌫, и не при открытой строке долгого нажатия.
+ * Свайп по клавишам: вниз — убрать клавиатуру, влево — отменить последнее действие, вправо — вернуть
+ * отменённое; возвращать нечего — вправо не жест, клавиша печатается. Нажатие, с которого он начался, отменяется. С цифр — только вниз
+ * (вбок они ведут курсор, [DigitDrag]). Не с пробела и не с ⌫, и не при открытой строке долгого нажатия. Вправо — не с «✳»: с неё ведут на знак.
  */
 object PadSwipe {
     /** Сдвиг пальца не меньше, dp. */
     const val MIN_DP = 40f
 
-    /** [dx], [dy] — сдвиг в px, [density] — px на dp, [start] — клавиша, с которой начали. */
-    fun of(dx: Float, dy: Float, density: Float, start: Tap, chooserOpen: Boolean): Swipe {
+    /** [dx], [dy] — сдвиг в px, [density] — px на dp, [start] — клавиша, с которой начали, [redo] — есть что вернуть. */
+    fun of(dx: Float, dy: Float, density: Float, start: Tap, chooserOpen: Boolean, redo: Boolean = false): Swipe {
         if (chooserOpen || start == Tap.Space || start == Tap.Erase) return Swipe.NONE
-        return Swipe.of(dx, dy, MIN_DP * density)
+        val s = Swipe.of(dx, dy, MIN_DP * density)
+        val sideways = s == Swipe.LEFT || s == Swipe.RIGHT
+        if (s == Swipe.RIGHT && (!redo || start is Tap.Page) || sideways && start is Tap.Type && start.digit) return Swipe.NONE
+        return s
     }
 }
 

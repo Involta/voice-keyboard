@@ -2,7 +2,7 @@
 
 [Русский](README.ru.md)
 
-## ⬇️ [Download the latest APK: version 1.1 (build 334)](https://github.com/Involta/voice-keyboard/releases/download/v1.1/involta-voice-1.1-334.apk)
+## ⬇️ [Download the latest APK: version 1.2 (build 339)](https://github.com/Involta/voice-keyboard/releases/download/v1.2/involta-voice-1.2-339.apk)
 
 **An Android keyboard with offline Russian voice input.** Speech is recognized on the phone itself by the GigaAM v4 RNNT model, and text appears as you speak. Your voice is never sent anywhere and never stored.
 
@@ -21,9 +21,9 @@
 **Keyboard**
 - Suggestions and autocorrect in Russian and English. The Russian dictionary has about 3.3 million word forms, and autocorrect takes into account where on the key you touched.
 - The on-device SAGE neural network complements autocorrect by fixing typos based on the surrounding words in the sentence.
-- Swipe left to undo autocorrect. The keyboard learns from your corrections.
+- Swipe left to undo, swipe right to redo. The keyboard learns from your corrections.
 - [Gestures](#gestures) for moving the cursor, typing symbols and hiding the keyboard.
-- Debug mode: swipe right on the keyboard to open a panel above it with your key touches, suggestion candidates and the reason autocorrect did or did not fire.
+- Debug mode: hold the 0 key to open a panel above it with your key touches, suggestion candidates and the reason autocorrect did or did not fire.
 - Shift and Caps Lock, automatic capital at the start of a sentence, ё and ъ on long press, emoji, themes, landscape mode.
 
 ## Gestures
@@ -32,12 +32,12 @@
 
 <table>
 <tr>
-<td align="center" valign="top" width="50%"><b>Undo autocorrect</b><br>Swipe left on the keys. Before the space, the word stays as typed; after a correction, your version comes back.</td>
-<td align="center" valign="top" width="50%"><b>Move the cursor</b><br>Slide along the space bar.</td>
+<td align="center" valign="top" width="50%"><b>Undo</b><br>Swipe left on the keys. The last words, corrections and pasted text go away one step at a time. An autocorrected word first goes back to what you typed.</td>
+<td align="center" valign="top" width="50%"><b>Redo</b><br>Swipe right on the keys. Whatever you undid comes back in the same order.</td>
 </tr>
 <tr>
-<td align="center"><img src="docs/media/keyboard-undo.gif" width="260" alt="Undo autocorrect"></td>
-<td align="center"><img src="docs/media/keyboard-cursor.gif" width="260" alt="Move the cursor"></td>
+<td align="center"><img src="docs/media/keyboard-undo.gif" width="260" alt="Undo"></td>
+<td align="center"><img src="docs/media/keyboard-redo.gif" width="260" alt="Redo"></td>
 </tr>
 </table>
 
@@ -46,12 +46,14 @@
 
 <table>
 <tr>
-<td align="center" valign="top" width="50%"><b>Type a symbol in one move</b><br>Press ✳, slide to the symbol and release. The letters come back by themselves.</td>
-<td align="center" valign="top" width="50%"><b>Extra letters</b><br>Hold a letter, slide to the one you need and release. In Russian, hold <b>е</b> for <b>ё</b> and <b>ь</b> for <b>ъ</b>.</td>
+<td align="center" valign="top" width="33%"><b>Move the cursor</b><br>Slide along the number row.</td>
+<td align="center" valign="top" width="33%"><b>Type a symbol in one move</b><br>Press ✳, slide to the symbol and release. The letters come back by themselves.</td>
+<td align="center" valign="top" width="33%"><b>Extra letters</b><br>Hold a letter, slide to the one you need and release. In Russian, hold <b>е</b> for <b>ё</b> and <b>ь</b> for <b>ъ</b>.</td>
 </tr>
 <tr>
-<td align="center"><img src="docs/media/keyboard-symbol.gif" width="260" alt="Type a symbol in one move"></td>
-<td align="center"><img src="docs/media/keyboard-hold.gif" width="260" alt="Extra letters"></td>
+<td align="center"><img src="docs/media/keyboard-cursor.gif" width="220" alt="Move the cursor"></td>
+<td align="center"><img src="docs/media/keyboard-symbol.gif" width="220" alt="Type a symbol in one move"></td>
+<td align="center"><img src="docs/media/keyboard-hold.gif" width="220" alt="Extra letters"></td>
 </tr>
 </table>
 
@@ -62,7 +64,7 @@
 <tr>
 <td align="center" valign="top" width="33%"><b>Hide the keyboard</b><br>Swipe down on the keys.</td>
 <td align="center" valign="top" width="33%"><b>Open settings</b><br>Hold the globe key. A short tap switches the language.</td>
-<td align="center" valign="top" width="33%"><b>Debug mode</b><br>Swipe right on the keys to open the panel, swipe left on the panel to close it.</td>
+<td align="center" valign="top" width="33%"><b>Debug mode</b><br>Hold the 0 key to open the panel, swipe left on the panel to close it.</td>
 </tr>
 <tr>
 <td align="center"><img src="docs/media/keyboard-hide.gif" width="200" alt="Hide the keyboard"></td>
@@ -76,7 +78,7 @@
 
 ### Voice input: while recording
 
-Turn on **Editor gestures** in the settings. The ⌫ and ↵ buttons are then hidden, and swipes replace them.
+Turn on **Voice input gestures** in the settings. The ⌫ and ↵ buttons are then hidden, and swipes replace them.
 
 <table>
 <tr>
@@ -94,13 +96,13 @@ Turn on **Editor gestures** in the settings. The ⌫ and ↵ buttons are then hi
 
 ### Voice input: editing the text
 
-These always work after you pause the recording.
+These always work after you pause the recording. Swipes on the keys undo and redo here too, including dictated text.
 
 <table>
 <tr>
 <td align="center" valign="top" width="33%"><b>Change a word</b><br>Drag up or down on a word, stop at the right form and release. The list also has Delete and Replace.</td>
 <td align="center" valign="top" width="33%"><b>Select words</b><br>Drag sideways from a word. Whole words are selected.</td>
-<td align="center" valign="top" width="33%"><b>Move the cursor</b><br>Drag sideways on an empty area.</td>
+<td align="center" valign="top" width="33%"><b>Move the cursor</b><br>Slide along the number row.</td>
 </tr>
 <tr>
 <td align="center"><img src="docs/media/voice-input-word-forms.gif" width="220" alt="Change a word"></td>

@@ -77,8 +77,8 @@ class KeyLayoutTest {
     @Test
     fun onlyTableLinesKeepTheirColumns() {
         val lines = ExplanationText.lines(s.explain("привеь", null, touches))
-        assertTrue(lines.filter { it.table }.any { it.text.startsWith(" Кандидаты:") })
-        assertTrue(lines.first { it.text.startsWith(" правило:") || it.text.startsWith("Решение") }.let { !it.table })
+        assertTrue(lines.filter { it.table }.any { it.text.startsWith(" кандидат") })
+        assertTrue(lines.first { it.text.startsWith("Автозамена: ") }.let { !it.table })
         assertNotNull(lines.firstOrNull { it.table && it.text.contains("п 0") })
     }
 

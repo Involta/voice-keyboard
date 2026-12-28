@@ -303,7 +303,7 @@ object RuInsertBridge {
                 dropDraft(text, "no input connection")
                 return@post
             }
-            val ok = commitDraftText(ic, text)
+            val ok = commitDraftText(ic, text) { (ime as? com.involta.voice.ime.VoiceIme)?.dictated(ic, it) }
             // Только длина и приложение — текст в лог не пишем.
             Log.i("VoiceKbdRu", "commitText once: ${text.length} chars into ${info?.packageName}, ok=$ok")
         }

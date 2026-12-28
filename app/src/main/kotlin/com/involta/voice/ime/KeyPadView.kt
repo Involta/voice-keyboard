@@ -17,9 +17,7 @@ import com.involta.voice.keys.KeyMetrics
 import com.involta.voice.keys.Lang
 import com.involta.voice.keys.LandscapeMetrics
 import com.involta.voice.keys.LetterCase
-import com.involta.voice.keys.MORE_EMOJI
 import com.involta.voice.keys.Sheet
-import com.involta.voice.keys.SpaceDrag
 import com.involta.voice.keys.Tap
 
 /** Куда уходят нажатия клавиатуры. */
@@ -51,10 +49,14 @@ interface KeySink {
      */
     fun keyTouch(dx: Float, dy: Float, hit: com.involta.voice.words.KeyHit? = null) {}
     /**
-     * Свайп по клавишам ([com.involta.voice.keys.PadSwipe]): вниз — убрать клавиатуру; влево — в
-     * портрете окно отладки, в альбомной — отменить автозамену.
+     * Свайп по клавишам ([com.involta.voice.keys.PadSwipe]): вниз — убрать клавиатуру, влево — отменить
+     * последнее действие, вправо — вернуть отменённое. false — ничего не сделано.
      */
-    fun swipe(s: com.involta.voice.keys.Swipe) {}
+    fun swipe(s: com.involta.voice.keys.Swipe): Boolean = false
+    /** Есть что вернуть свайпом вправо. */
+    val canRedo: Boolean get() = false
+    /** Долгое нажатие на «0» — окно отладки. */
+    fun debug() {}
     /** Тап по плашке нейросети ✦ между глобусом и микрофоном (портрет). */
     fun fix() {}
 }
@@ -223,7 +225,8 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
             if (tap == Tap.Blank) continue
             keyBox.set(s.box.left + gapX / 2f, s.box.top + gapY / 2f, s.box.right - gapX / 2f, s.box.bottom - gapY / 2f)
             val hidden = plate != null && RectF.intersects(plate, keyBox)
-            val pressed = pointers.values.any { it.slot === s || it.hover === s }
+            // Цифрой ведут курсор — она не нажата: выделения нет.
+            val pressed = pointers.values.any { it.slot === s && it.drag?.active != true || it.hover === s }
             if (s.cell.flat) {
                 // Плоская клавиша (ряд цифр): только символ; при нажатии — круглая подложка.
                 if (pressed) {
@@ -359,7 +362,7 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
         fill.color = p.key
         canvas.drawRoundRect(keyBox, radius + pad, radius + pad, fill)
         val h = glyphH
-        val shown = c.options.map { if (letterCase == LetterCase.LOWER || it == MORE_EMOJI) it else com.involta.voice.keys.ShiftLatch.upper(it) }
+        val shown = c.options.map { if (letterCase == LetterCase.LOWER) it else com.involta.voice.keys.ShiftLatch.upper(it) }
         val align = text.textAlign
         val face = text.typeface
         text.textAlign = Paint.Align.LEFT
@@ -368,12 +371,6 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
             if (selected) {
                 fill.color = p.accent
                 canvas.drawRoundRect(b, radius, radius, fill)
-            }
-            if (shown[i] == MORE_EMOJI) {
-                // Эмодзи — значок смайлика, как на прежней клавише.
-                fill.color = if (selected) p.onAccent else p.label
-                drawIcon(canvas, IconShapes.SMILE, b, 0.85f, -2.9f)
-                continue
             }
             text.color = if (selected) p.onAccent else p.label
             text.typeface = KeyFont.forText(context, shown[i])  // запасной путь: Inter не подключился к Volki
@@ -524,8 +521,10 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
 
     private class Touch(val slot: Slot, val x: Float, val y: Float) {
         var done = false
-        /** Пробел: палец ведёт курсор. */
-        var drag: SpaceDrag? = null
+        /** Свайп вправо ничего не вернул — для этого нажатия он уже не жест. */
+        var noRedo = false
+        /** Цифра: палец вбок ведёт курсор. */
+        var drag: com.involta.voice.keys.DigitDrag? = null
         /** Нажат переключатель листа: палец может провести на знак нового листа ([hover]). */
         var slideFrom: Sheet? = null
         var hover: Slot? = null
@@ -544,6 +543,13 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
             t.done = true
             buzz()
             sink.globeHold()
+            return@Runnable
+        }
+        if (tap is Tap.Type && tap.holdDebug) {
+            t.done = true
+            buzz()
+            invalidate()
+            sink.debug()
             return@Runnable
         }
         if (tap is Tap.Type && tap.more.isNotEmpty()) {
@@ -578,21 +584,18 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
             MotionEvent.ACTION_MOVE -> {
                 for (i in 0 until ev.pointerCount) {
                     val t = pointers[ev.getPointerId(i)] ?: continue
-                    // Свайп вниз или влево: нажатие отменяется (буква не печатается, поп-ап гаснет).
-                    val sw = if (t.done) com.involta.voice.keys.Swipe.NONE else
-                        com.involta.voice.keys.PadSwipe.of(ev.getX(i) - t.x, ev.getY(i) - t.y, dp, t.slot.cell.tap, chooser != null)
-                    if (sw != com.involta.voice.keys.Swipe.NONE) {
-                        t.done = true
-                        pointers.remove(ev.getPointerId(i))
-                        if (t === longPressFor) { timers.removeCallbacks(longPress); longPressFor = null }
-                        invalidate()
-                        sink.swipe(sw)
-                        continue
-                    }
                     t.drag?.let { d ->
-                        val steps = d.move(ev.getX(i))
+                        if (t.done && !d.active) return@let
+                        val steps = d.move(ev.getX(i), ev.getY(i) - t.y)
+                        // Повели вбок — цифра не вводится, долгое нажатие («0») не срабатывает.
+                        if (d.active && !t.done) { t.done = true; invalidate() }
+                        if (t === longPressFor && kotlin.math.abs(ev.getX(i) - t.x) > HOLD_SLOP_DP * dp) { timers.removeCallbacks(longPress); longPressFor = null }
                         // По символу за шаг; вибрация — только если курсор сдвинулся.
                         repeat(kotlin.math.abs(steps)) { if (sink.moveCursor(if (steps > 0) 1 else -1)) buzz() }
+                    }
+                    if (swiped(t, ev.getX(i), ev.getY(i))) {
+                        pointers.remove(ev.getPointerId(i))
+                        continue
                     }
                     if (t.slideFrom != null) {
                         val h = slotAt(ev.getX(i), ev.getY(i))?.takeIf { it.cell.tap is Tap.Type }
@@ -606,14 +609,20 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val t = pointers.remove(ev.getPointerId(ev.actionIndex))
-                // Пробелом вели курсор — пробел не вводится.
-                if (t != null && t.drag?.up() == true) t.done = true
+                // Резкий жест по цифрам может прийти без движений между нажатием и отпусканием — тоже не цифра.
+                val d = t?.drag
+                if (t != null && d != null && !t.done) {
+                    d.move(ev.getX(ev.actionIndex), ev.getY(ev.actionIndex) - t.y)
+                    if (d.up()) t.done = true
+                }
+                // Так же и резкий свайп по клавишам: жест, а не буква.
+                if (t != null && t.slideFrom == null) swiped(t, ev.getX(ev.actionIndex), ev.getY(ev.actionIndex))
                 val c = chooser
                 if (c != null && t === c.touch) {
                     chooser = null
                     overlayHost?.invalidate()
                     val pick = c.options.getOrNull(c.selected)
-                    if (pick == MORE_EMOJI) sink.emoji() else if (pick != null) sink.type(pick)
+                    if (pick != null) sink.type(pick)
                 }
                 // С переключателя листа провели на знак — знак и назад.
                 val from = t?.slideFrom
@@ -634,6 +643,23 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
                 invalidate()
             }
         }
+        return true
+    }
+
+    /**
+     * Свайп вниз, влево или вправо с клавиши [t], палец сейчас в ([x], [y]): нажатие отменяется (буква не
+     * печатается, поп-ап гаснет). Вернуть не вышло (текст поля уже другой) — вправо не жест.
+     */
+    private fun swiped(t: Touch, x: Float, y: Float): Boolean {
+        if (t.done) return false
+        val sw = com.involta.voice.keys.PadSwipe.of(x - t.x, y - t.y, dp, t.slot.cell.tap, chooser != null,
+            redo = !t.noRedo && sink.canRedo)
+        if (sw == com.involta.voice.keys.Swipe.NONE) return false
+        val made = sink.swipe(sw)
+        if (sw == com.involta.voice.keys.Swipe.RIGHT && !made) { t.noRedo = true; return false }
+        t.done = true
+        if (t === longPressFor) { timers.removeCallbacks(longPress); longPressFor = null }
+        invalidate()
         return true
     }
 
@@ -690,17 +716,19 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
                 t.slideFrom = grid?.sheet
                 sink.page(tap)
             }
-            is Tap.Type -> if (tap.more.isNotEmpty()) {
-                timers.removeCallbacks(longPress)
-                longPressFor = t
-                timers.postDelayed(longPress, LONG_PRESS_MS)
+            is Tap.Type -> {
+                if (tap.digit) t.drag = com.involta.voice.keys.DigitDrag(DRAG_THRESHOLD_DP * dp, DRAG_STEP_DP * dp).apply { down(downX) }
+                if (tap.more.isNotEmpty() || tap.holdDebug) {
+                    timers.removeCallbacks(longPress)
+                    longPressFor = t
+                    timers.postDelayed(longPress, LONG_PRESS_MS)
+                }
             }
             Tap.Globe -> {
                 timers.removeCallbacks(longPress)
                 longPressFor = t
                 timers.postDelayed(longPress, GLOBE_HOLD_MS)
             }
-            Tap.Space -> t.drag = SpaceDrag(SPACE_DRAG_THRESHOLD_DP * dp, SPACE_DRAG_STEP_DP * dp).apply { down(downX) }
             else -> {}
         }
     }
@@ -734,10 +762,12 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
     }
 
     private companion object {
-        /** Сдвиг пальца по пробелу, после которого он ведёт курсор, dp. */
-        const val SPACE_DRAG_THRESHOLD_DP = 14f
-        /** Шаг курсора при ведении пробелом, dp. */
-        const val SPACE_DRAG_STEP_DP = 11f
+        /** Сдвиг пальца по ряду цифр, после которого он ведёт курсор, dp. */
+        const val DRAG_THRESHOLD_DP = 14f
+        /** Шаг курсора при ведении по цифрам, dp. */
+        const val DRAG_STEP_DP = 11f
+        /** Палец на «0» ушёл вбок дальше — это не удержание (отладка не откроется), dp. */
+        const val HOLD_SLOP_DP = 8f
         const val LONG_PRESS_MS = 380L
         const val GLOBE_HOLD_MS = 500L
         const val ERASE_DELAY_MS = 420L

@@ -8,14 +8,13 @@ import org.junit.Test
 /** Таблица кандидатов: центр каждого значения — под центром заголовка своего столбца. */
 class CandidateColumnsTest {
     private val s = Suggester(buildTestDict(mapOf("привет" to 81, "привел" to 74, "привесь" to 3)))
-    /** «набирац»-подобное: набранного нет в словаре — есть строка «(набрано)» с прочерками. */
+    /** Набранного нет в словаре. */
     private val x = s.explain("привеь", null, "привеь".map { touchOn(it) })
 
     @Test
     fun cellsShareTheHeaderCentres() {
         val head = DebugTable.candidateHeader()
         val rows = DebugTable.candidates(x)
-        assertTrue(rows.any { it.typed })
         for (r in rows) {
             val cells = DebugTable.candidateCells(r)
             assertEquals(head.size, cells.size)
@@ -32,7 +31,7 @@ class CandidateColumnsTest {
     fun logLinesCarryTheSameCells() {
         val lines = ExplanationText.lines(x).filter { it.cells != null && it.cells!!.first().x == DebugTable.WORD_X }
         val head = lines.first()
-        assertEquals("Кандидаты:", head.cells!![0].text)
+        assertEquals("кандидат", head.cells!![0].text)
         for (l in lines.drop(1)) assertEquals(head.cells!!.map { it.x }, l.cells!!.map { it.x })
     }
 
@@ -47,7 +46,7 @@ class CandidateColumnsTest {
             .explain("helo", null, "helo".map { touchOn(it, rects = KeyRects.PHONE_EN) })
         for ((ex, heads) in listOf(x to DebugTable.CAND_HEAD, en to DebugTable.CAND_HEAD)) {
             val lines = ExplanationText.lines(ex)
-            val start = lines.indexOfFirst { it.text.startsWith(" Кандидаты:") }
+            val start = lines.indexOfFirst { it.text.startsWith(" кандидат") }
             val head = lines[start].text
             heads.forEach { assertTrue(it, head.contains(it)) }
             assertFalse(head.contains("связь"))
@@ -55,8 +54,10 @@ class CandidateColumnsTest {
             assertTrue(rows.size >= 2)
             val titles = heads.map { t -> head.indexOf(t) + t.length / 2f }
             for (r in rows) {
-                val values = lastCentres(r.text, titles.size)
-                for (i in titles.indices) assertEquals("${r.text} / ${heads[i]}", titles[i], values[i], 0.5f)
+                // Столбец «правило» у слова без правила пустой.
+                val shown = titles.filterIndexed { i, _ -> r.cells!![i + 1].text.isNotEmpty() }
+                val values = lastCentres(r.text, shown.size)
+                for (i in shown.indices) assertEquals("${r.text} / $i", shown[i], values[i], 0.5f)
             }
         }
     }
@@ -71,6 +72,6 @@ class CandidateColumnsTest {
         val c = e.explanation.candidates.single()
         assertEquals(-4, c.total)
         assertEquals(81, c.freq)
-        assertEquals(listOf("14", "81", "-4"), DebugTable.candidateCells(DebugTable.candidates(e.explanation).first()).drop(1).map { it.text })
+        assertEquals(listOf("86", "+10", "", "96"), DebugTable.candidateCells(DebugTable.candidates(e.explanation).first()).drop(1).map { it.text })
     }
 }

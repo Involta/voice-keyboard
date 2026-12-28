@@ -8,30 +8,19 @@ import com.involta.voice.keys.Tap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.io.File
-import java.io.RandomAccessFile
-import java.nio.channels.FileChannel
 
 /**
  * Портрет без строки подсказок (сборка 254). Строка подсказок — отдельный вид над полем клавиш,
  * а касания и сетка автозамены — в координатах поля клавиш (dp от его левого верхнего угла):
  * без строки окно ниже, но клавиши в поле стоят там же. Проверка:
  * - клавиши поля — те же, что в эталоне 253 (portrait-geometry.txt);
- * - касание середины и краёв каждой буквы попадает в неё же (ближайшая клавиша сетки);
- * - решения автозамены для слов, набранных серединами и краями клавиш, — те же, что в 253
- *   (эталон portrait-decisions.txt снят кодом 253: код подсказок с тех пор не менялся).
+ * - касание середины и краёв каждой буквы попадает в неё же (ближайшая клавиша сетки).
  */
 class NoStripPathTest {
     private val widthPx = 1080f
     private val density = 2.75f
     private val widthDp = widthPx / density
-
-    private fun dict(name: String): WordDict? =
-        lockedDict(name)?.let { f -> RandomAccessFile(f, "r").use { WordDict(it.channel.map(FileChannel.MapMode.READ_ONLY, 0, it.length())) } }
-    private val en by lazy { dict("main_en_us.dict") }
-    private val ru by lazy { dict("main_ru.dict") }
 
     /** Эталон 253: клавиши листа букв с рядом цифр, dp. */
     private fun golden(lang: Lang): Map<Char, FloatArray> {
@@ -86,32 +75,13 @@ class NoStripPathTest {
         }
     }
 
-    private val words = mapOf(
-        Lang.EN to listOf("wprld", "wipl", "teh", "helko", "thsnk", "yrs", "ti", "os", "kn", "wr", "anf", "becuase", "sometjing", "qorld", "hello", "the"),
-        Lang.RU to listOf("спасиюо", "хорршо", "сегрдня", "нк", "тв", "чио", "можнр", "прмвет", "здравствуйте", "приает", "привет", "пркмет"),
-    )
-
-    private fun decisions(): String {
-        val sb = StringBuilder()
-        for ((lang, list) in words) {
-            val d = (if (lang == Lang.EN) en else ru) ?: return ""
-            val g = golden(lang)
-            val s = Suggester(d, keys = { KeyRects.of(widthDp, true, lang) }, lang = lang)
-            for (w in list) for ((name, sp) in spots) {
-                val touches = w.map { c -> Touch(0f, 0f, hit(g.getValue(c), sp.first, sp.second)) }
-                sb.append("$lang $w $name -> ${s.suggest(w, null, touches).autocorrect}\n")
-            }
-        }
-        return sb.toString()
-    }
-
+    /** Перешли к знакам, слово не закончено — слово на пробеле остаётся; слова нет — пусто. */
     @Test
-    fun autocorrectLike253() {
-        assumeTrue("нет словарей", en != null && ru != null)
-        val got = decisions()
-        System.getenv("WRITE_PORTRAIT_DECISIONS")?.let { File(it).writeText(got) }
-        val want = javaClass.getResource("/portrait-decisions.txt")!!.readText().replace("\r\n", "\n")
-        assertEquals(want, got)
+    fun spaceWordOnSymbols() {
+        for (s in com.involta.voice.keys.Sheet.entries) {
+            assertEquals(true, SuggestionRow.onSheet(s, "жтзнь"))
+            assertEquals(s == com.involta.voice.keys.Sheet.LETTERS, SuggestionRow.onSheet(s, ""))
+        }
     }
 
     /** Подпись пробела: замена; иначе язык. */

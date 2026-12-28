@@ -15,7 +15,7 @@
     <string name="swipe_left_to_delete">Swipe left on a row to delete</string>
     <!-- Настройки -->
     <string name="settings_autocorrect">Autocorrect</string>
-    <string name="settings_autocorrect_hint">Fix typos as you type.\nSwipe left to undo</string>
+    <string name="settings_autocorrect_hint">Fix typos as you type.\nSwipe left to undo, right to redo</string>
     <string name="settings_music_pause">Pause music</string>
     <string name="settings_music_pause_hint">Pauses music during voice input</string>
     <string name="settings_suggest_log">Autocorrect log</string>
@@ -24,13 +24,15 @@
     <string name="settings_learned_hint">Words the keyboard has learned</string>
     <string name="settings_dictionary">Dictionary</string>
     <string name="settings_dictionary_hint">Names, terms and rare words</string>
-    <string name="settings_gestures">Editor gestures</string>
+    <string name="settings_gestures">Voice input gestures</string>
     <string name="settings_gestures_hint">Swipe left to delete,\nswipe down for a new line</string>
     <string name="settings_theme">Theme</string>
     <string name="theme_white">Light</string>
     <string name="theme_black">Dark</string>
     <string name="theme_system">System</string>
-    <string name="settings_debug_hint">Swipe right on the keyboard for debug mode</string>
+    <string name="settings_debug_hint">Hold 0 on the keyboard for debug mode</string>
+    <string name="debug_share_failed">Couldn\'t prepare the file</string>
+    <string name="setup_download_stopped">Download interrupted</string>
     <string name="settings_probe">Try it</string>
     <string name="settings_probe_hint">Type something to test</string>
     <string name="settings_version">Version %1$s</string>
@@ -77,8 +79,6 @@
     <string name="dictation_text_hint">Message</string>
     <string name="dictation_discard">Close without inserting</string>
     <string name="dictation_next">Next</string>
-    <string name="dictation_undo">Undo</string>
-    <string name="dictation_redo">Redo</string>
     <string name="dictation_pause">Pause</string>
     <string name="dictation_erase_word">Delete word</string>
     <string name="dictation_new_line">New line</string>
@@ -127,4 +127,49 @@
         <item quantity="one">one more time</item>
         <item quantity="other">%1$d more times</item>
     </plurals>
+    <!-- Справка по жестам -->
+    <string name="gestures_title">Gesture help</string>
+    <string name="settings_gesture_help_hint">All keyboard and voice input gestures</string>
+    <string name="gestures_keyboard">Keyboard</string>
+    <string name="gesture_undo">Undo</string>
+    <string name="gesture_undo_how">Swipe left on the keys</string>
+    <string name="gesture_redo">Redo</string>
+    <string name="gesture_redo_how">Swipe right on the keys</string>
+    <string name="gesture_hide">Hide the keyboard</string>
+    <string name="gesture_hide_how">Swipe down on the keys</string>
+    <string name="gesture_cursor">Move the cursor</string>
+    <string name="gesture_cursor_how">Slide along the number row</string>
+    <string name="gesture_symbol">Type one symbol</string>
+    <string name="gesture_symbol_how">Press the asterisk key, slide to a symbol and lift. Letters come back on their own</string>
+    <string name="gesture_more">More letters and symbols</string>
+    <string name="gesture_more_how">Hold a key: “e” offers “é” and “ë”</string>
+    <string name="gesture_erase">Keep erasing</string>
+    <string name="gesture_erase_how">Hold the backspace key</string>
+    <string name="gesture_caps">All caps</string>
+    <string name="gesture_caps_how">Double-tap Shift</string>
+    <string name="gesture_period">Period and space</string>
+    <string name="gesture_period_how">Double-tap space after a word</string>
+    <string name="gesture_paragraph">Period and blank line</string>
+    <string name="gesture_paragraph_how">Double-tap Enter after a word</string>
+    <string name="gesture_settings">Open settings</string>
+    <string name="gesture_settings_how">Hold the globe</string>
+    <string name="gesture_debug">Debug mode</string>
+    <string name="gesture_debug_how">Hold 0. To close, swipe left on the panel</string>
+    <string name="gestures_voice">Voice input</string>
+    <string name="gestures_voice_note">While recording, if “Voice input gestures” is on in the settings</string>
+    <string name="gesture_voice_erase">Erase the last word</string>
+    <string name="gesture_voice_erase_how">Swipe left on the text</string>
+    <string name="gesture_voice_line">New line</string>
+    <string name="gesture_voice_line_how">Swipe down on the text</string>
+    <string name="gestures_editor">Voice input editor</string>
+    <string name="gestures_editor_note">When recording is paused. Keyboard gestures work here too</string>
+    <string name="gesture_word">Replace a word</string>
+    <string name="gesture_word_how">Drag up or down on a word and lift on the one you want</string>
+    <string name="gesture_select">Select words</string>
+    <string name="gesture_select_how">Drag sideways from a word</string>
+    <string name="gestures_words">Dictionary and Corrections</string>
+    <string name="gesture_delete_word">Delete a word</string>
+    <string name="gesture_delete_word_how">Swipe left on the row</string>
+    <string name="gesture_more_key">é</string>
+    <string name="gesture_debug_key">0</string>
 </resources>

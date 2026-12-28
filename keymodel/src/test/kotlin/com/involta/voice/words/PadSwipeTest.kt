@@ -18,7 +18,7 @@ class PadSwipeTest {
     fun thresholdIs40dp() {
         assertEquals(Swipe.DOWN, PadSwipe.of(0f, 40f * d, d, key, false))
         assertEquals(Swipe.LEFT, PadSwipe.of(-40f * d, 0f, d, key, false))
-        assertEquals(Swipe.RIGHT, PadSwipe.of(40f * d, 0f, d, key, false))
+        assertEquals(Swipe.NONE, PadSwipe.of(40f * d, 0f, d, key, false))   // возвращать нечего — вправо не жест: клавиша печатается
         // Короче — обычное нажатие.
         assertEquals(Swipe.NONE, PadSwipe.of(0f, 39f * d, d, key, false))
         assertEquals(Swipe.NONE, PadSwipe.of(-10f * d, 5f * d, d, key, false))
@@ -32,7 +32,7 @@ class PadSwipeTest {
         assertEquals(Swipe.NONE, PadSwipe.of(-50f * d, 50f * d, d, key, false))
         assertEquals(Swipe.NONE, PadSwipe.of(-50f * d, 40f * d, d, key, false))
         assertEquals(Swipe.NONE, PadSwipe.of(50f * d, 40f * d, d, key, false))
-        assertEquals(Swipe.RIGHT, PadSwipe.of(60f * d, 30f * d, d, key, false))
+        assertEquals(Swipe.NONE, PadSwipe.of(60f * d, 30f * d, d, key, false))
         assertEquals(Swipe.DOWN, PadSwipe.of(-30f * d, 50f * d, d, key, false))
     }
 
@@ -47,9 +47,32 @@ class PadSwipeTest {
             assertEquals(Swipe.NONE, PadSwipe.of(dx, 0f, d, Tap.Erase, false))
             assertEquals(Swipe.NONE, PadSwipe.of(dx, 0f, d, key, true))
         }
-        assertEquals(Swipe.RIGHT, PadSwipe.of(60f * d, 0f, d, Tap.Enter, false))
+        assertEquals(Swipe.NONE, PadSwipe.of(60f * d, 0f, d, Tap.Enter, false))
         assertEquals(Swipe.LEFT, PadSwipe.of(-60f * d, 0f, d, Tap.Type("w"), false))
         assertEquals(Swipe.DOWN, PadSwipe.of(0f, 60f * d, d, Tap.Enter, false))
+    }
+
+    @Test
+    fun digitsSwipeOnlyDown() {
+        assertEquals(Swipe.NONE, PadSwipe.of(-60f * d, 0f, d, Tap.Type("5"), false))
+        assertEquals(Swipe.NONE, PadSwipe.of(60f * d, 0f, d, Tap.Type("0"), false))
+        assertEquals(Swipe.DOWN, PadSwipe.of(0f, 60f * d, d, Tap.Type("5"), false))
+    }
+
+    /** Сборка 337: вправо — вернуть отменённое, если есть что; не с цифр, пробела, ⌫ и не при выборе буквы. */
+    @Test
+    fun rightIsRedoOnlyWhenThereIsSomething() {
+        fun right(start: Tap, chooser: Boolean = false, dx: Float = 60f) = PadSwipe.of(dx * d, 0f, d, start, chooser, redo = true)
+        assertEquals(Swipe.RIGHT, right(key))
+        assertEquals(Swipe.RIGHT, right(Tap.Type(","), dx = 40f))
+        assertEquals(Swipe.NONE, right(key, dx = 39f))
+        assertEquals(Swipe.NONE, right(Tap.Type("5")))
+        assertEquals(Swipe.NONE, right(Tap.Space))
+        assertEquals(Swipe.NONE, right(Tap.Erase))
+        assertEquals(Swipe.NONE, right(Tap.Page(com.involta.voice.keys.Sheet.SYMBOLS, "123")))   // с неё ведут на знак
+        assertEquals(Swipe.NONE, right(key, chooser = true))
+        assertEquals(Swipe.LEFT, PadSwipe.of(-60f * d, 0f, d, key, false, redo = true))
+        assertEquals(Swipe.DOWN, PadSwipe.of(0f, 60f * d, d, key, false, redo = true))
     }
 
     @Test

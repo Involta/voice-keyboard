@@ -41,7 +41,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -255,14 +254,16 @@ interface RuEditorHost {
     val shown: Boolean get() = true
 }
 
-/** Вставка черновика в поле ровно один раз, с пробелом перед ним при необходимости. */
-fun commitDraftText(ic: android.view.inputmethod.InputConnection, text: String): Boolean {
+/** Вставка черновика в поле ровно один раз, с пробелом перед ним при необходимости; [onInsert] — что вставляется, до вставки. */
+fun commitDraftText(ic: android.view.inputmethod.InputConnection, text: String, onInsert: (String) -> Unit = {}): Boolean {
     ic.beginBatchEdit()
     ic.finishComposingText()
     val before = ic.getTextBeforeCursor(1, 0)
     val needSpace = !before.isNullOrEmpty() && !before.last().isWhitespace() &&
             text.first().let { it.isLetterOrDigit() || it == '«' || it == '(' || it == '"' }
-    val ok = ic.commitText(if (needSpace) " $text" else text, 1)
+    val whole = if (needSpace) " $text" else text
+    onInsert(whole)
+    val ok = ic.commitText(whole, 1)
     ic.endBatchEdit()
     return ok
 }
@@ -306,11 +307,27 @@ class RuDictationEditor(
     private var prefix = ""
     private var suffix = ""
     private val keyboardVisible = mutableStateOf(false)
-    private val historyVersion = mutableIntStateOf(0)
     private val elapsedMs = mutableLongStateOf(0)
     private val empty = mutableStateOf(true)
 
-    private val history = RuDraftHistory()
+    /** Отмена свайпами по клавиатуре: перед ней — завершить «Заменить» и снять счёт отменяемого исправления. */
+    private val draftUndo = DraftUndo({ phase.value != Phase.Editing }) { undo ->
+        closeDrum()
+        finishPendingReplace()
+        if (undo) onUndoCorrection()
+    }.also { DraftUndo.current = it }
+    /** Правка идёт от клавиатуры (InputConnection): в журнал её записала она сама. */
+    private var fromKeyboard = 0
+    private inline fun <T> keyboardEdit(edit: () -> T): T {
+        fromKeyboard++
+        try { return edit() } finally { fromKeyboard-- }
+    }
+    /** Что стояло на месте правки. */
+    private var replacedText: String? = null
+    /** Текст до правки не с клавиатуры. */
+    private var textBefore: String? = null
+    /** Черновик до записи: вся диктовка — один шаг отмены. */
+    private var draftBefore = ""
     private var applyingText = false
     private var inputOverridden = false
     private var inserted = false
@@ -347,7 +364,7 @@ class RuDictationEditor(
                 override fun beginBatchEdit(): Boolean { batch++; return super.beginBatchEdit() }
                 override fun endBatchEdit(): Boolean {
                     if (batch > 0) batch--
-                    if (batch == 0 && spaceErase) { spaceErase = false; super.deleteSurroundingText(1, 0) }
+                    if (batch == 0 && spaceErase) { spaceErase = false; keyboardEdit { super.deleteSurroundingText(1, 0) } }
                     return super.endBatchEdit()
                 }
                 override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
@@ -356,15 +373,15 @@ class RuDictationEditor(
                         spaceErase = true
                         return true
                     }
-                    return super.deleteSurroundingText(beforeLength, afterLength)
+                    return keyboardEdit { super.deleteSurroundingText(beforeLength, afterLength) }
                 }
                 override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
                     if (spaceErase && text?.toString() == ". ") {
                         spaceErase = false
-                        return super.commitText(" ", newCursorPosition)
+                        return keyboardEdit { super.commitText(" ", newCursorPosition) }
                     }
-                    if (spaceErase) { spaceErase = false; super.deleteSurroundingText(1, 0) }
-                    return super.commitText(text, newCursorPosition)
+                    if (spaceErase) { spaceErase = false; keyboardEdit { super.deleteSurroundingText(1, 0) } }
+                    return keyboardEdit { super.commitText(text, newCursorPosition) }
                 }
                 override fun getCursorCapsMode(reqModes: Int): Int {
                     val mode = super.getCursorCapsMode(reqModes)
@@ -390,17 +407,22 @@ class RuDictationEditor(
         isVerticalScrollBarEnabled = true
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+                replacedText = if (!applyingText) s?.subSequence(start, start + count)?.toString() else null
+                textBefore = if (!applyingText && fromKeyboard == 0 && phase.value == Phase.Editing) s?.toString() else null
+            }
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                // Клавиатура только подсветила слово (подсказка ✦): текст тот же — не правка.
+                if (replacedText != null && replacedText == s?.subSequence(start, start + count)?.toString()) return
                 if (!applyingText && phase.value == Phase.Recording) typedWhileRecording(s?.toString().orEmpty(), start, before, count)
             }
             override fun afterTextChanged(s: Editable?) {
                 empty.value = s.isNullOrEmpty()
                 editText.post { fitTextSize() }
                 restartCursorBlink()
-                if (applyingText || phase.value != Phase.Editing) return
-                history.record(s.toString(), selectionEnd.coerceAtLeast(0), SystemClock.elapsedRealtime())
-                historyVersion.intValue++
+                // Меню «Вставить» и «Вырезать», внешняя клавиатура — тоже отменяются.
+                textBefore?.let { recordChange(it, s.toString(), selectionEnd) }
+                textBefore = null
             }
         })
         // Поле измерено или сменило высоту (клавиатура) — подогнать по настоящей высоте;
@@ -1070,21 +1092,25 @@ class RuDictationEditor(
         }
     }
 
-    /** Отдельный шаг истории: ↶ отменяет выбор на барабане целиком. */
+    /** Правка не с клавиатуры — шагом в журнал отмены. */
+    private fun recordChange(old: String, new: String, cursor: Int) =
+        draftUndo.journal.changed(old, new, cursor.coerceAtLeast(0), SystemClock.uptimeMillis())
+
+    /** Отдельный шаг: свайп влево отменяет выбор на барабане целиком. */
     private fun replaceDraft(start: Int, end: Int, replacement: String) {
         val e = editText.text ?: return
+        val old = e.toString()
         applyingText = true
         e.replace(start, end, replacement)
         editText.setSelection((start + replacement.length).coerceAtMost(e.length))
         applyingText = false
-        history.push(e.toString(), editText.selectionEnd.coerceAtLeast(0))
-        historyVersion.intValue++
+        recordChange(old, e.toString(), editText.selectionEnd)
         empty.value = e.isEmpty()
     }
 
     // ---- «исправил 2 раза → в hotwords» ----
 
-    /** Исправление и текст черновика сразу после него: ↶ из этого состояния отменяет именно его. */
+    /** Исправление и текст черновика сразу после него: отмена из этого состояния отменяет именно его. */
     private class AppliedCorrection(val textAfter: String, val original: String, val replacement: String)
     private val appliedCorrections = ArrayList<AppliedCorrection>()
 
@@ -1097,7 +1123,7 @@ class RuDictationEditor(
         }
     }
 
-    /** ↶: если отменяется исправление — счётчик его пары сбрасывается. */
+    /** Отмена: если отменяется исправление — счётчик его пары сбрасывается. */
     private fun onUndoCorrection() {
         val current = editText.text?.toString() ?: return
         val i = appliedCorrections.indexOfLast { it.textAfter == current }
@@ -1289,8 +1315,7 @@ class RuDictationEditor(
         phase.value = Phase.Editing
         editText.hint = context.getString(R.string.dictation_text_hint)
         setDraft(finalText, cursor)
-        history.push(finalText, cursor)
-        historyVersion.intValue++
+        recordChange(draftBefore, finalText, cursor)
         overrideInput()
         setKeyboardVisible(true)
     }
@@ -1317,8 +1342,12 @@ class RuDictationEditor(
         val text = editText.text?.toString().orEmpty()
         val start = minOf(editText.selectionStart, editText.selectionEnd).coerceIn(0, text.length)
         val end = maxOf(editText.selectionStart, editText.selectionEnd).coerceIn(0, text.length)
+        draftBefore = text
         prefix = text.substring(0, start)
         suffix = text.substring(end)
+        // Правка до первых слов — тоже относительно этого места, а не прошлой записи.
+        liveCursor = start
+        liveSep = false
         error.value = null
         levels.clear()
         elapsedMs.longValue = 0
@@ -1362,21 +1391,6 @@ class RuDictationEditor(
         if (phase.value != Phase.Recording) return
         phase.value = Phase.Finishing
         dictation.stop()
-    }
-
-    private fun undo() {
-        closeDrum()
-        finishPendingReplace()
-        onUndoCorrection()
-        history.undo()?.let { setDraft(it.text, it.cursor) }
-        historyVersion.intValue++
-    }
-
-    private fun redo() {
-        closeDrum()
-        finishPendingReplace()
-        history.redo()?.let { setDraft(it.text, it.cursor) }
-        historyVersion.intValue++
     }
 
     private fun openAppPermissions() {
@@ -1443,6 +1457,7 @@ class RuDictationEditor(
         dictation.cancel()
         releaseInput()
         stopCursorBlink()
+        if (DraftUndo.current === draftUndo) DraftUndo.current = null
     }
 
     /** Содержимое редактора. */
@@ -1463,7 +1478,6 @@ class RuDictationEditor(
             }
         }
         val ph = phase.value
-        historyVersion.intValue // перерисовка кнопок отмены
 
         LaunchedEffect(Unit) {
             // Окно создаётся до того, как клавиатура выставит свою видимость: выставить свою.
@@ -1485,8 +1499,8 @@ class RuDictationEditor(
                     style = TextStyle(fontFamily = font, fontSize = 14.sp, color = RuColors.Red))
             }
 
-            // Альбомная, правка: отдельной строки кнопок нет — ✕ слева от текста, справа «Далее»
-            // и под ней ↶ ↷; кнопки — 85 %. Портрет и запись — как было.
+            // Альбомная, правка: отдельной строки кнопок нет — ✕ слева от текста, справа «Далее»;
+            // кнопки — 85 %. Портрет и запись — как было.
             val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
             val side = ph == Phase.Editing && landscape
             Row(Modifier.weight(1f).fillMaxWidth().then(if (landscape) Modifier.clipToBounds() else Modifier)) {
@@ -1498,16 +1512,8 @@ class RuDictationEditor(
                     AndroidView(factory = { editText }, modifier = Modifier.fillMaxSize())
                     drum.value?.let { DrumOverlay(it) }
                 }
-                if (side) Column(
-                    Modifier.padding(end = 14.dp, top = 8.dp).wrapContentHeight(Alignment.Top, unbounded = true),
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                if (side) Box(Modifier.padding(end = 14.dp, top = 8.dp).wrapContentHeight(Alignment.Top, unbounded = true)) {
                     CircleButton(R.drawable.vk_next, stringResource(R.string.dictation_next), RuColors.Blue, RuColors.OnBlue, enabled = !inserted, scale = SIDE_BUTTONS) { insert() }
-                    Pill(SIDE_BUTTONS) {
-                        PillIcon(R.drawable.vk_undo, stringResource(R.string.dictation_undo), history.canUndo, SIDE_BUTTONS) { undo() }
-                        PillIcon(R.drawable.vk_redo, stringResource(R.string.dictation_redo), history.canRedo, SIDE_BUTTONS) { redo() }
-                    }
                 }
             }
 
@@ -1531,14 +1537,9 @@ class RuDictationEditor(
                 Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Пауза (правка): слева ✕ — закрыть без вставки, в центре ↶ ↷, справа «Далее».
+                // Пауза (правка): слева ✕ — закрыть без вставки, справа «Далее»; отмена — свайпами по клавиатуре.
                 // Продолжить запись с места курсора — микрофоном на панели клавиатуры.
                 CircleButton(R.drawable.vk_close, stringResource(R.string.dictation_discard), RuColors.Red, Color.White) { discard() }
-                Spacer(Modifier.weight(1f))
-                Pill {
-                    PillIcon(R.drawable.vk_undo, stringResource(R.string.dictation_undo), history.canUndo) { undo() }
-                    PillIcon(R.drawable.vk_redo, stringResource(R.string.dictation_redo), history.canRedo) { redo() }
-                }
                 Spacer(Modifier.weight(1f))
                 CircleButton(R.drawable.vk_next, stringResource(R.string.dictation_next), RuColors.Blue, RuColors.OnBlue, enabled = !inserted) { insert() }
             }
@@ -1588,38 +1589,6 @@ private fun CircleButton(
         contentAlignment = Alignment.Center
     ) {
         Icon(painterResource(icon), contentDescription = null, tint = fg, modifier = Modifier.size(24.dp * scale))
-    }
-}
-
-@Composable
-private fun Pill(scale: Float = 1f, content: @Composable () -> Unit) {
-    Row(
-        Modifier.height(48.dp * scale).clip(RoundedCornerShape(24.dp * scale)).background(RuColors.Button).padding(horizontal = 4.dp * scale),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) { content() }
-}
-
-@Composable
-private fun PillIcon(@DrawableRes icon: Int, label: String, enabled: Boolean, scale: Float = 1f, onClick: () -> Unit) {
-    Box(
-        Modifier.size(44.dp * scale).clip(CircleShape).clickable(enabled = enabled, onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(painterResource(icon), contentDescription = null,
-            tint = if (enabled) RuColors.ButtonIcon else RuColors.Disabled, modifier = Modifier.size(22.dp * scale))
-    }
-}
-
-@Composable
-private fun PillText(text: String, font: FontFamily, label: String, onClick: () -> Unit) {
-    Box(
-        Modifier.height(44.dp).width(52.dp).clip(RoundedCornerShape(22.dp)).clickable(onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center
-    ) {
-        Text(text, style = TextStyle(fontFamily = font, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = RuColors.ButtonIcon))
     }
 }
 

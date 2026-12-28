@@ -38,7 +38,7 @@ class BlockedWordTest {
         assertNull(x.decision.autocorrect)
         assertTrue(x.candidates.any { it.word == "пятница" })
         assertTrue(x.decision.checks.first().text.contains("вы дважды отменили исправление этого слова"))
-        assertTrue(x.decision.why.any { !it.ok && it.text.contains("вы дважды отменили исправление этого слова") })
+        assertTrue(x.decision.why.any { !it.ok && it.text.contains("вы дважды отменили замену: не менять") })
     }
 
     /** П. 2: запрещённые пары и «моё» с тем же словом — одна строка; число строк — для «Очистить исправления?». */

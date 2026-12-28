@@ -14,7 +14,7 @@ val localProps = Properties().apply {
 }
 
 // Output of tools/build-sherpa.sh: jniLibs/arm64-v8a/libsherpa-onnx-jni.so and kotlin-api/*.kt.
-// ONNX Runtime is not in it: libonnxruntime.so comes from the official AAR (dependency below).
+// ONNX Runtime is not in it: libonnxruntime.so comes from our AAR without telemetry (dependency below).
 // Directory: -Pgigaam.sherpaDir, env GIGAAM_SHERPA_DIR, gigaam.sherpaDir in local.properties,
 // otherwise <repo>/.cache/sherpa-onnx.
 val sherpaDir: String = (findProperty("gigaam.sherpaDir") as String?)
@@ -65,5 +65,5 @@ tasks.named("preBuild") { dependsOn(copySherpaKotlin) }
 dependencies {
     // libsherpa-onnx-jni.so is linked against libonnxruntime.so of this AAR (tools/build-sherpa.sh);
     // the app uses the same one for SAGE, so the APK has a single ONNX Runtime.
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    implementation("com.involta.onnxruntime:onnxruntime-android:1.32.0-notelemetry")
 }

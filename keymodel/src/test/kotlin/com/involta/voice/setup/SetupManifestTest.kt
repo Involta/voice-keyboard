@@ -73,7 +73,8 @@ class SetupManifestTest {
         )) {
             val base = assetsUrl(lockName)
             assertTrue(base, base.startsWith("https://"))
-            for (l in lock(lockName)) expected[asset(l)] = l[0] to "$base/${releaseName(l)}"
+            // Полный адрес в 4-й колонке — файл из другого релиза (main_ru-v27.dict в v1.2).
+            for (l in lock(lockName)) expected[asset(l)] = l[0] to releaseName(l).let { if (it.startsWith("https://")) it else "$base/$it" }
         }
         assertEquals(expected, manifest.entries.associate { it.asset to (it.sha256 to it.url) })
         // Все адреса заданы: без загрузки шаг мастера не пройден.

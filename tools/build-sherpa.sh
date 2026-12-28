@@ -8,8 +8,8 @@
 #
 # Required environment:
 #   ANDROID_NDK   Android NDK r27c root
-#   ORT_DIR       ONNX Runtime unpacked from the official onnxruntime-android AAR (1.32.0, Maven Central):
-#                 headers/ and jni/arm64-v8a/libonnxruntime.so (build.sh downloads and unpacks it)
+#   ORT_DIR       ONNX Runtime 1.32.0 built by tools/build-ort.sh (Microsoft sources, no telemetry):
+#                 headers/ and jni/arm64-v8a/libonnxruntime.so
 # Optional environment:
 #   CMAKE         cmake binary (default: cmake from PATH)
 #   MAKE_PROGRAM  make binary (default: make from PATH)
@@ -18,7 +18,7 @@
 #   JOBS          parallel jobs (default: nproc)
 #
 # Result: $OUT_DIR/jniLibs/arm64-v8a/libsherpa-onnx-jni.so and $OUT_DIR/kotlin-api/*.kt (used by
-# the gigaam-stream module). libonnxruntime.so is not copied: the APK takes it from the same official AAR
+# the gigaam-stream module). libonnxruntime.so is not copied: the APK takes it from the AAR of the same build
 # (Gradle dependency), so there is one ONNX Runtime for voice input and SAGE. $OUT_DIR/onnxruntime.sha256
 # is the sha256 of the libonnxruntime.so it was linked against (build.sh rebuilds when it changes). The CMake flags are the ones of the fork's
 # build-android-arm64-v8a.sh with TTS, speaker diarization and the C API turned off.
@@ -27,7 +27,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TP=$ROOT/third_party
 : "${ANDROID_NDK:?ANDROID_NDK is not set}"
-: "${ORT_DIR:?ORT_DIR is not set (ONNX Runtime AAR unpacked: headers/, jni/arm64-v8a/libonnxruntime.so)}"
+: "${ORT_DIR:?ORT_DIR is not set (result of tools/build-ort.sh: headers/, jni/arm64-v8a/libonnxruntime.so)}"
 CMAKE=${CMAKE:-cmake}
 MAKE_PROGRAM=${MAKE_PROGRAM:-$(command -v make || true)}
 BUILD_DIR=${BUILD_DIR:-$ROOT/.cache/build/sherpa-onnx}
@@ -65,7 +65,7 @@ for d in "${deps[@]}"; do
   fetch_args+=("-DFETCHCONTENT_SOURCE_DIR_${d%%=*}=$BUILD_DIR/src/$name")
 done
 
-# Prebuilt ONNX Runtime: the official Microsoft onnxruntime-android AAR, arm64-v8a only.
+# ONNX Runtime built by tools/build-ort.sh, arm64-v8a only.
 [ -f "$ORT_DIR/jni/arm64-v8a/libonnxruntime.so" ] && [ -f "$ORT_DIR/headers/onnxruntime_cxx_api.h" ] ||
   { echo "error: no ONNX Runtime in $ORT_DIR" >&2; exit 1; }
 export SHERPA_ONNXRUNTIME_LIB_DIR=$ORT_DIR/jni/arm64-v8a

@@ -147,13 +147,23 @@ class SuggestLog(val capacity: Int = CAPACITY) {
                 if (c.short != c.text) sb.append(",\"short\":").append(str(c.short))
                 sb.append('}')
             }
-            sb.append("]}")
+            sb.append(']')
+            // Таблица и строки причин окна отладки (сборка 335): касания, частота; вид строки — ok, rule, no.
+            x.table?.let { t ->
+                fun option(o: Explanation.Option) = "[${str(o.word)},${o.touch},${o.freq}${o.why?.let { "," + str(it) + if (o.pinned) ",true" else "" } ?: ""}]"
+                sb.append(",\"table\":{\"typed\":").append(option(t.typed)).append(",\"known\":").append(t.typedKnown)
+                    .append(",\"words\":").append(t.options.joinToString(",", "[", "]") { option(it) }).append('}')
+            }
+            if (x.decision.why.isNotEmpty()) sb.append(",\"why\":").append(x.decision.why.joinToString(",", "[", "]") { c ->
+                "[${str(if (!c.ok) "no" else if (c.rule) "rule" else "ok")},${str(c.text)}${if (c.name.isEmpty()) "" else "," + str(c.name)}]"
+            })
+            sb.append('}')
             return sb.toString()
         }
 
         private fun num(v: Double) = String.format(Locale.ROOT, "%.3f", v)
 
-        private fun str(s: String): String {
+        internal fun str(s: String): String {
             val sb = StringBuilder("\"")
             for (ch in s) when {
                 ch == '"' -> sb.append("\\\"")

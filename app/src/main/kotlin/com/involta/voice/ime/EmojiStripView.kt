@@ -56,7 +56,8 @@ class EmojiStripView(
         emojiPaint.textSize = s.emoji * dp * k
         emojiPaint.getTextBounds("😀", 0, "😀".length, bounds)
         emojiDy = -bounds.exactCenterY()
-        scroll = scroll.coerceIn(0f, s.maxScroll * dp)
+        // Раздел выбран до раскладки (открытие на смайликах) — сразу на нём, без прокрутки.
+        scroll = (pinned?.let { s.scrollTo(it) * dp } ?: scroll).coerceIn(0f, s.maxScroll * dp)
         report()
     }
 

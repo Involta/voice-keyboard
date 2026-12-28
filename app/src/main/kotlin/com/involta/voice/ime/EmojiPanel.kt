@@ -92,7 +92,8 @@ class EmojiPanel(
 
         addTab("🕘", -1)
         groups.forEachIndexed { i, g -> addTab(g.icon, i) }
-        if (landscape) highlight(stripTabs.firstOrNull() ?: 0) else show(if (recents().isEmpty()) 0 else -1)
+        // Открывается на смайликах, а не на недавних: они — по вкладке 🕘 (в ленте альбомной — слева).
+        show(0)
     }
 
     private fun addTab(icon: String, index: Int) {

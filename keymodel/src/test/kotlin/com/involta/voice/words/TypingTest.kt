@@ -248,6 +248,23 @@ class WordTouchesTest {
         assertNull(w.forWord("при"))
     }
 
+    /** Глобус и обратно (335): слово отложено clear(), его касания те же; дописали — добавляются; новое слово — своё. */
+    @Test
+    fun languageThereAndBackKeepsTouches() {
+        val e = touchOn('е', dy = 18f); val r = touchOn('р'); val t = touchOn('т')
+        val ru = WordTouches(); val en = WordTouches()
+        ru.typed("е", e); ru.typed("р", r)
+        ru.clear()
+        assertNull(en.forWord("ер"))
+        en.clear()
+        assertEquals(listOf(e, r), ru.forWord("ер"))
+        ru.typed("т", t)
+        assertEquals(listOf(e, r, t), ru.forWord("ерт"))
+        // Слово закончили на другом языке, вернулись и начали новое.
+        ru.clear(); ru.typed("р", r)
+        assertEquals(listOf(r), ru.forWord("р"))
+    }
+
     @Test
     fun touchesOnlyExplanationHasTheTable() {
         val x = Explanation.touchesOnly("Hi", listOf(touchOn('р'), null), "подсказок нет: не русская раскладка")
@@ -255,7 +272,7 @@ class WordTouchesTest {
         assertEquals(listOf("h", "i"), rows.map { it.pressed })
         assertTrue(rows[0].touch != "—" && rows[0].touch.isNotEmpty())
         val lines = ExplanationText.lines(x)
-        assertTrue(lines.first().text.contains("края x"))
+        assertTrue(lines.any { it.text.contains("края x") })
         assertTrue(lines.none { it.text.startsWith("Кандидаты") })
     }
 }

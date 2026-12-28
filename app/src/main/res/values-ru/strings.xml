@@ -12,7 +12,7 @@
     <string name="swipe_left_to_delete">Свайп влево по строке — удалить</string>
     <!-- Настройки -->
     <string name="settings_autocorrect">Автокоррекция</string>
-    <string name="settings_autocorrect_hint">Исправлять опечатки при вводе.\nСвайп влево — отменить</string>
+    <string name="settings_autocorrect_hint">Исправлять опечатки при вводе.\nСвайп влево — отменить, вправо — вернуть</string>
     <string name="settings_music_pause">Музыка на паузу</string>
     <string name="settings_music_pause_hint">При голосовом вводе\nмузыка ставится на паузу</string>
     <string name="settings_suggest_log">Лог автозамены</string>
@@ -21,13 +21,15 @@
     <string name="settings_learned_hint">Слова, которые запомнила клавиатура</string>
     <string name="settings_dictionary">Словарь</string>
     <string name="settings_dictionary_hint">Имена, термины и редкие слова</string>
-    <string name="settings_gestures">Жесты в редакторе</string>
+    <string name="settings_gestures">Жесты в голосовом вводе</string>
     <string name="settings_gestures_hint">Свайп влево — удалить,\nсвайп вниз — новая строка</string>
     <string name="settings_theme">Тема</string>
     <string name="theme_white">Белая</string>
     <string name="theme_black">Чёрная</string>
     <string name="theme_system">Системная</string>
-    <string name="settings_debug_hint">Свайп вправо по клавиатуре — отладочный режим</string>
+    <string name="settings_debug_hint">Долгое нажатие на 0 — отладочный режим</string>
+    <string name="debug_share_failed">Не удалось подготовить файл</string>
+    <string name="setup_download_stopped">Загрузка прервана</string>
     <string name="settings_probe">Проверка</string>
     <string name="settings_probe_hint">Попробуйте набрать текст</string>
     <string name="settings_version">Версия %1$s</string>
@@ -74,8 +76,6 @@
     <string name="dictation_text_hint">Текст сообщения</string>
     <string name="dictation_discard">Закрыть без вставки</string>
     <string name="dictation_next">Далее</string>
-    <string name="dictation_undo">Отменить</string>
-    <string name="dictation_redo">Повторить</string>
     <string name="dictation_pause">Пауза</string>
     <string name="dictation_erase_word">Стереть слово</string>
     <string name="dictation_new_line">Новая строка</string>
@@ -128,4 +128,49 @@
         <item quantity="many">%1$d раз</item>
         <item quantity="other">%1$d раза</item>
     </plurals>
+    <!-- Справка по жестам -->
+    <string name="gestures_title">Справка по жестам</string>
+    <string name="settings_gesture_help_hint">Все жесты клавиатуры и голосового ввода</string>
+    <string name="gestures_keyboard">Клавиатура</string>
+    <string name="gesture_undo">Отменить</string>
+    <string name="gesture_undo_how">Свайп влево по клавишам</string>
+    <string name="gesture_redo">Вернуть отменённое</string>
+    <string name="gesture_redo_how">Свайп вправо по клавишам</string>
+    <string name="gesture_hide">Спрятать клавиатуру</string>
+    <string name="gesture_hide_how">Свайп вниз по клавишам</string>
+    <string name="gesture_cursor">Двигать курсор</string>
+    <string name="gesture_cursor_how">Ведите палец по ряду цифр</string>
+    <string name="gesture_symbol">Ввести один знак</string>
+    <string name="gesture_symbol_how">Нажмите клавишу со звёздочкой, доведите палец до знака и отпустите. Буквы вернутся сами</string>
+    <string name="gesture_more">Дополнительные буквы и знаки</string>
+    <string name="gesture_more_how">Удерживайте клавишу: «е» даёт «ё», «ь» даёт «ъ»</string>
+    <string name="gesture_erase">Стирать подряд</string>
+    <string name="gesture_erase_how">Удерживайте клавишу стирания</string>
+    <string name="gesture_caps">Только заглавные</string>
+    <string name="gesture_caps_how">Дважды нажмите Shift</string>
+    <string name="gesture_period">Точка и пробел</string>
+    <string name="gesture_period_how">Дважды нажмите пробел после слова</string>
+    <string name="gesture_paragraph">Точка и пустая строка</string>
+    <string name="gesture_paragraph_how">Дважды нажмите Enter после слова</string>
+    <string name="gesture_settings">Открыть настройки</string>
+    <string name="gesture_settings_how">Удерживайте глобус</string>
+    <string name="gesture_debug">Отладочный режим</string>
+    <string name="gesture_debug_how">Удерживайте 0. Закрыть — свайп влево по панели</string>
+    <string name="gestures_voice">Голосовой ввод</string>
+    <string name="gestures_voice_note">Во время записи, если в настройках включены «Жесты в голосовом вводе»</string>
+    <string name="gesture_voice_erase">Стереть последнее слово</string>
+    <string name="gesture_voice_erase_how">Свайп влево по тексту</string>
+    <string name="gesture_voice_line">Новая строка</string>
+    <string name="gesture_voice_line_how">Свайп вниз по тексту</string>
+    <string name="gestures_editor">Редактор голосового ввода</string>
+    <string name="gestures_editor_note">Когда запись на паузе. Жесты клавиатуры здесь тоже работают</string>
+    <string name="gesture_word">Заменить слово</string>
+    <string name="gesture_word_how">Ведите по слову вверх или вниз и отпустите на нужном варианте</string>
+    <string name="gesture_select">Выделить слова</string>
+    <string name="gesture_select_how">Ведите от слова вбок</string>
+    <string name="gestures_words">Словарь и Исправления</string>
+    <string name="gesture_delete_word">Удалить слово</string>
+    <string name="gesture_delete_word_how">Свайп влево по строке</string>
+    <string name="gesture_more_key">ё</string>
+    <string name="gesture_debug_key">0</string>
 </resources>

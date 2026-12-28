@@ -91,7 +91,7 @@ class SuggestLogViewTest {
         // Те же строки разбора, что в окне отладки (вероятности — с точностью лога).
         val shown = ExplanationText.lines(x)
         assertEquals(ExplanationText.lines(orig).map { it.kind }, shown.map { it.kind })
-        assertTrue(shown.any { it.kind == ExplanationText.Kind.AUTO && it.text.contains("привет") })
+        assertTrue(shown.any { it.kind == ExplanationText.Kind.AUTO } && shown.any { it.kind == ExplanationText.Kind.BEST && it.text.contains("привет") })
     }
 
     @Test

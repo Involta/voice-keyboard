@@ -1,9 +1,17 @@
 package com.involta.voice.settings
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
 import android.net.ConnectivityManager
+import android.os.Bundle
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.RemoteException
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import com.involta.voice.setup.SetupDownloader
@@ -130,32 +138,70 @@ class SetupFiles private constructor(private val context: Context) {
             prepareBlocking()
             val todo = manifest.downloadable(::present)
             main.post { missing.longValue = todo.sumOf { it.size } }
-            var posted = -1L
-            val result = try {
-                downloader.run(todo, progress = { n ->
-                    // Не чаще чем раз на мегабайт.
-                    if (n - posted >= 1_000_000 || n < posted) { posted = n; main.post { done.longValue = n } }
-                }, cancelled = { cancel.get() })
-            } catch (x: Exception) {
-                // Например, нет разрешения на интернет.
-                SetupDownloader.Result.Failed(x.message ?: x.javaClass.simpleName)
-            }
-            main.post {
-                when (result) {
-                    SetupDownloader.Result.Done -> {
-                        status.value = Status.DONE
-                        // Словарь терминов мог скачаться — подхватить без перезапуска (чтение — не на главном потоке).
-                        Thread({ com.involta.voice.dictation.RuEngineConfig.termsDownloaded(context) }, "terms-reload").start()
-                    }
-                    SetupDownloader.Result.Paused -> status.value = Status.PAUSED
-                    is SetupDownloader.Result.Failed -> { error.value = result.reason; status.value = Status.FAILED }
-                }
-                refreshProgress()
-            }
+            main.post { connect(todo.map { it.asset }) }
         }, "setup-download").start()
     }
 
-    fun pause() = cancel.set(true)
+    /** Связь с процессом загрузки ([SetupService]), пока она идёт. Только главный поток. */
+    private var connection: ServiceConnection? = null
+    private var service: Messenger? = null
+
+    /** Загрузка идёт в процессе `:download`: только у него есть интернет. Главный поток. */
+    private fun connect(assets: List<String>) {
+        val c = object : ServiceConnection {
+            private val replies = Messenger(Handler(Looper.getMainLooper()) { m ->
+                if (connection === this) when (m.what) {
+                    SetupService.PROGRESS -> done.longValue = m.data.getLong(SetupService.KEY_DONE)
+                    SetupService.RESULT -> finished(m.data.getInt(SetupService.KEY_RESULT), m.data.getString(SetupService.KEY_ERROR))
+                }
+                true
+            })
+
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                if (connection !== this) return
+                if (cancel.get()) { finished(SetupService.PAUSED, null); return }
+                val s = Messenger(binder)
+                service = s
+                try {
+                    s.send(Message.obtain(null, SetupService.START).apply {
+                        replyTo = replies
+                        data = Bundle().apply { putStringArrayList(SetupService.KEY_ASSETS, ArrayList(assets)) }
+                    })
+                } catch (x: RemoteException) {
+                    finished(SetupService.FAILED, context.getString(com.involta.voice.R.string.setup_download_stopped))
+                }
+            }
+
+            /** Процесс загрузки завершён системой: скачанная часть осталась, «Повторить» докачает. */
+            override fun onServiceDisconnected(name: ComponentName) {
+                if (connection === this) finished(SetupService.FAILED, context.getString(com.involta.voice.R.string.setup_download_stopped))
+            }
+        }
+        connection = c
+        if (!context.bindService(Intent(context, SetupService::class.java), c, Context.BIND_AUTO_CREATE)) finished(SetupService.FAILED, context.getString(com.involta.voice.R.string.setup_download_stopped))
+    }
+
+    private fun finished(result: Int, reason: String?) {
+        connection?.let { runCatching { context.unbindService(it) } }
+        connection = null
+        service = null
+        when (result) {
+            SetupService.DONE -> {
+                status.value = Status.DONE
+                // Словарь терминов мог скачаться — подхватить без перезапуска (чтение — не на главном потоке).
+                Thread({ com.involta.voice.dictation.RuEngineConfig.termsDownloaded(context) }, "terms-reload").start()
+            }
+            SetupService.PAUSED -> status.value = Status.PAUSED
+            else -> { error.value = reason; status.value = Status.FAILED }
+        }
+        refreshProgress()
+    }
+
+    fun pause() {
+        cancel.set(true)
+        // Процесса уже нет — придёт onServiceDisconnected.
+        runCatching { service?.send(Message.obtain(null, SetupService.PAUSE)) }
+    }
 
     companion object {
         @Volatile private var instance: SetupFiles? = null

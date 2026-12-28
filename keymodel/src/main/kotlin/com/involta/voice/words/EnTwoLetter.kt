@@ -50,7 +50,9 @@ object EnTwoLetter {
      * Итог: [word] — замена (только при [Why.FIX]); [text], [short] — строка для отладки;
      * [hints] — частые слова, между которыми касание не выбрало: они первыми в подсказках.
      */
-    data class Result(val why: Why, val word: String?, val text: String, val short: String, val cost: Int = TouchKeys.NO, val hints: List<String> = emptyList())
+    data class Result(val why: Why, val word: String?, val text: String, val short: String, val cost: Int = TouchKeys.NO, val hints: List<String> = emptyList(),
+                      /** Все слова той же правкой, ближние первыми, и порог спора — для таблицы отладки (сборка 335). */
+                      val options: List<Option> = emptyList(), val margin: Int = 0)
 
     /** Пара: ровно две строчные латинские буквы, не из [KEEP]. */
     fun applies(typed: String): Boolean = typed.length == 2 && typed.all { it in 'a'..'z' } && typed !in KEEP
@@ -63,7 +65,7 @@ object EnTwoLetter {
         spellings.isNotEmpty() && spellings.none { it.word == typed }
 
     /** Слово [word] той же правкой: [cost] — dp от касания до нужной клавиши, [limit] — порог её ряда. */
-    private data class Option(val word: String, val cost: Int, val limit: Int, val row: Boolean)
+    data class Option(val word: String, val cost: Int, val limit: Int, val row: Boolean, val freq: Int = 0)
 
     /**
      * Решение для [typed] по касаниям [model]; [find] — слово словаря или null; [rects] — клавиши
@@ -72,6 +74,11 @@ object EnTwoLetter {
     fun decide(typed: String, model: TouchKeys, rects: KeyRects, find: (String) -> WordDict.Entry?): Result? {
         if (!applies(typed)) return null
         val options = ArrayList<Option>()
+        val r = choose(typed, model, rects, find, options)
+        return r.copy(options = options, margin = rects.tuning.twoMargin(true))
+    }
+
+    private fun choose(typed: String, model: TouchKeys, rects: KeyRects, find: (String) -> WordDict.Entry?, options: ArrayList<Option>): Result {
         for (i in 0..1) {
             val key = rects.of(typed[i]) ?: continue
             for (c in rects.letters) {
@@ -82,7 +89,7 @@ object EnTwoLetter {
                 val e = find(w) ?: continue
                 // Другой ряд — середины клавиш на разной высоте (средний ряд сдвинут — по прямоугольникам).
                 val row = abs(other.centerY - key.centerY) > (key.bottom - key.top) / 2
-                options.add(Option(e.word.lowercase(), model.substitution(i, c), if (row) rects.tuning.twoMaxRow(true) else rects.tuning.twoMax(true), row))
+                options.add(Option(e.word.lowercase(), model.substitution(i, c), if (row) rects.tuning.twoMaxRow(true) else rects.tuning.twoMax(true), row, e.freq))
             }
         }
         if (options.isEmpty()) return Result(Why.NONE, null, "двухбуквенное: на соседних клавишах слов нет", "2 буквы: нет соседних слов")

@@ -90,6 +90,8 @@ class SettingsActivity : ComponentActivity() {
     private val suggestLog = mutableStateOf(false)
     /** Открыт экран «Исправления». */
     private val learned = mutableStateOf(false)
+    /** Открыта «Справка по жестам». */
+    private val gestureHelp = mutableStateOf(false)
     /** «Словарь» менялся: модель перечитает hotwords один раз — при выходе из него или с экрана. */
     private var dictionaryChanged = false
 
@@ -123,7 +125,7 @@ class SettingsActivity : ComponentActivity() {
             MaterialTheme(colorScheme = scheme, typography = volkiTypography) {
                 Surface(Modifier.fillMaxSize()) {
                     // Возврат на экран, смена клавиатуры в системе, выход с подэкрана — нужен ли мастер.
-                    LaunchedEffect(resumes.intValue, dictionary.value, learned.value, suggestLog.value) { checkSetup() }
+                    LaunchedEffect(resumes.intValue, dictionary.value, learned.value, suggestLog.value, gestureHelp.value) { checkSetup() }
                     // Мастер — только в портрете (280); настройки поворачиваются как обычно.
                     val inWizard = wizard.value != null
                     LaunchedEffect(inWizard) {
@@ -134,6 +136,7 @@ class SettingsActivity : ComponentActivity() {
                     val page = when {
                         wizard.value != null -> Page.WIZARD
                         dictionary.value -> Page.DICTIONARY
+                        gestureHelp.value -> Page.GESTURES
                         learned.value -> Page.LEARNED
                         suggestLog.value -> Page.LOG
                         else -> Page.MAIN
@@ -159,7 +162,7 @@ class SettingsActivity : ComponentActivity() {
     }
 
     /** Экран настроек: главный, подэкраны, мастер. */
-    private enum class Page { MAIN, DICTIONARY, LEARNED, LOG, WIZARD }
+    private enum class Page { MAIN, DICTIONARY, LEARNED, LOG, GESTURES, WIZARD }
 
     @Composable
     private fun Page(p: Page) {
@@ -186,6 +189,8 @@ class SettingsActivity : ComponentActivity() {
                         LearnedScreen({ com.involta.voice.words.Learned.merged(langs.mapNotNull { store(it) }) },
                             { row -> store(row.lang)?.remove(row); com.involta.voice.ime.LearnedStore.save(this, row.lang) },
                             { langs.forEach { l -> store(l)?.clear(); com.involta.voice.ime.LearnedStore.save(this, l) } }) { learned.value = false }
+                    } else if (p == Page.GESTURES) {
+                        GestureHelpScreen { gestureHelp.value = false }
                     } else if (p == Page.LOG) {
                         SuggestLogScreen({ SuggestLogStore.lines(this) }, { SuggestLogStore.remove(this, it) }, { SuggestLogStore.clear(this) }) { suggestLog.value = false }
                     } else Screen()
@@ -244,6 +249,10 @@ class SettingsActivity : ComponentActivity() {
             // Одним списком с тонкими разделителями (сборка 270): языков нет — всегда русский и английский.
             SwitchRow(stringResource(R.string.settings_autocorrect), autocorrect, stringResource(R.string.settings_autocorrect_hint)) { autocorrect = it; prefs.autocorrect = it }
             Divider()
+            SwitchRow(stringResource(R.string.settings_gestures), gestures, stringResource(R.string.settings_gestures_hint)) {
+                gestures = it; prefs.dictationGestures = it
+            }
+            Divider()
             SwitchRow(stringResource(R.string.settings_music_pause), musicPause, stringResource(R.string.settings_music_pause_hint)) {
                 musicPause = it; prefs.musicPause = it
             }
@@ -254,9 +263,7 @@ class SettingsActivity : ComponentActivity() {
             Divider()
             NavRow(stringResource(R.string.settings_dictionary), stringResource(R.string.settings_dictionary_hint)) { dictionary.value = true }
             Divider()
-            SwitchRow(stringResource(R.string.settings_gestures), gestures, stringResource(R.string.settings_gestures_hint)) {
-                gestures = it; prefs.dictationGestures = it
-            }
+            NavRow(stringResource(R.string.gestures_title), stringResource(R.string.settings_gesture_help_hint)) { gestureHelp.value = true }
             Divider()
             Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -352,7 +359,7 @@ class SettingsActivity : ComponentActivity() {
      * повторится при выходе с него. Идущий мастер не трогается.
      */
     private fun checkSetup() {
-        if (wizard.value != null || dictionary.value || learned.value || suggestLog.value) return
+        if (wizard.value != null || dictionary.value || learned.value || suggestLog.value || gestureHelp.value) return
         // Не хватает файлов (обновление со сборки с моделями в APK, новая версия в files.txt) — починка
         // с шагом загрузки недостающего. Пока SetupFiles не проверил файлы — считается, что хватает.
         val files = SetupFiles.get(this)

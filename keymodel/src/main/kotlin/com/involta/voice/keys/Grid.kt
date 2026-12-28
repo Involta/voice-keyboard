@@ -11,9 +11,6 @@ enum class Lang(val tag: String, val title: String, val lettersLabel: String, va
     }
 }
 
-/** Вариант долгого нажатия «эмодзи» в [Tap.Type.more]: рисуется смайликом, открывает панель эмодзи. */
-const val MORE_EMOJI = "\u0000emoji"
-
 /** Какой лист клавиш показан: буквы или «123» (цифры и знаки). */
 enum class Sheet { LETTERS, SYMBOLS }
 
@@ -21,12 +18,17 @@ enum class Sheet { LETTERS, SYMBOLS }
 sealed class Tap {
     /**
      * Ввести текст; [more] — варианты по долгому нажатию (строка над клавишей, выбор пальцем, ввод
-     * при отпускании, как у iPhone). Вариант [MORE_EMOJI] — не знак: значок смайлика, открывает эмодзи.
+     * при отпускании, как у iPhone).
      */
     data class Type(
         val text: String,
         val more: List<String> = emptyList(),
-    ) : Tap()
+    ) : Tap() {
+        /** Долгое нажатие на «0» ряда цифр — окно отладки (вместо свайпа вправо); короткое печатает «0». */
+        val holdDebug: Boolean get() = text == "0"
+        /** Цифра верхнего ряда: палец вбок ведёт курсор ([DigitDrag]). */
+        val digit: Boolean get() = text.length == 1 && text[0] in '0'..'9'
+    }
     /** Переключатель листа; [star] — вместо подписи значок-звёздочка (лист букв). */
     data class Page(val to: Sheet, val label: String, val star: Boolean = false) : Tap()
     data object Shift : Tap()

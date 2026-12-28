@@ -50,7 +50,9 @@ object RuTwoLetter {
      * [hints] — частые слова, между которыми касание не выбрало (в середине, спорно): они первыми
      * в подсказках.
      */
-    data class Result(val why: Why, val word: String?, val text: String, val short: String, val cost: Int = TouchKeys.NO, val hints: List<String> = emptyList())
+    data class Result(val why: Why, val word: String?, val text: String, val short: String, val cost: Int = TouchKeys.NO, val hints: List<String> = emptyList(),
+                      /** Все слова той же правкой, ближние первыми, и порог спора — для таблицы отладки (сборка 335). */
+                      val options: List<Option> = emptyList(), val margin: Int = 0)
 
     /** Пара: буквы — русские, ровно две, не обе заглавные (не аббревиатура). */
     fun applies(typed: String): Boolean =
@@ -64,7 +66,7 @@ object RuTwoLetter {
         e.word.length == 2 && e.word.all { it.isUpperCase() } && typed.all { it.isLowerCase() }
 
     /** Слово [word] той же правкой: [cost] — dp от касания до нужной клавиши, [limit] — порог её ряда. */
-    private data class Option(val word: String, val cost: Int, val limit: Int, val row: Boolean)
+    data class Option(val word: String, val cost: Int, val limit: Int, val row: Boolean, val freq: Int = 0)
 
     /**
      * Решение для [typed] (не из словаря: это проверяет [Suggester]) по касаниям [model];
@@ -72,8 +74,13 @@ object RuTwoLetter {
      */
     fun decide(typed: String, model: TouchKeys, rects: KeyRects, find: (String) -> WordDict.Entry?): Result? {
         if (!applies(typed)) return null
-        val t = typed.lowercase()
         val options = ArrayList<Option>()
+        val r = choose(typed, model, rects, find, options)
+        return r.copy(options = options, margin = rects.tuning.twoMargin(false))
+    }
+
+    private fun choose(typed: String, model: TouchKeys, rects: KeyRects, find: (String) -> WordDict.Entry?, options: ArrayList<Option>): Result {
+        val t = typed.lowercase()
         for (i in 0..1) {
             val key = rects.of(TouchKeys.base(t[i])) ?: continue
             for (c in rects.letters) {
@@ -84,7 +91,7 @@ object RuTwoLetter {
                 val e = find(w) ?: continue
                 // Другой ряд — середины клавиш на разной высоте (нижний ряд сдвинут — по прямоугольникам).
                 val row = abs(other.centerY - key.centerY) > (key.bottom - key.top) / 2
-                options.add(Option(e.word.lowercase(), model.substitution(i, c), if (row) rects.tuning.twoMaxRow(false) else rects.tuning.twoMax(false), row))
+                options.add(Option(e.word.lowercase(), model.substitution(i, c), if (row) rects.tuning.twoMaxRow(false) else rects.tuning.twoMax(false), row, e.freq))
             }
         }
         if (options.isEmpty()) return Result(Why.NONE, null, "двухбуквенное: на соседних клавишах слов нет", "2 буквы: нет соседних слов")

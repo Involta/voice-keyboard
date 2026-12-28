@@ -4,6 +4,10 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- Сеть — только для загрузки моделей и словарей (SetupService, процесс :download); состояние
+         сети — предупредить о мобильном интернете. Голос и текст никуда не отправляются. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -12,6 +16,18 @@
         android:localeConfig="@xml/locales_config"
         android:supportsRtl="false">
 
+        <!-- Android 11+: интернет запрещён всем процессам, кроме загрузки. -->
+        <processes>
+            <deny-permission android:name="android.permission.INTERNET" />
+            <process />
+            <process android:process=":download">
+                <allow-permission android:name="android.permission.INTERNET" />
+            </process>
+        </processes>
+        <service
+            android:name=".settings.SetupService"
+            android:exported="false"
+            android:process=":download" />
         <service
             android:name=".ime.VoiceIme"
             android:directBootAware="true"
@@ -47,6 +63,17 @@
             android:windowSoftInputMode="adjustResize|stateHidden"
             android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|keyboardHidden|keyboard|uiMode|density"
             android:theme="@style/Theme.InvoltaEditor" />
+
+        <!-- «Поделиться» окна отладки и лога: файл одного слова, только чтение и только папка debug-export. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.debugexport"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/debug_export_paths" />
+        </provider>
 
     </application>
 </manifest>

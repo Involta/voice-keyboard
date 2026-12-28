@@ -95,10 +95,22 @@ object SuggestLogView {
             val m = c as? Map<String, Any?> ?: return@mapNotNull null
             (m["text"] as? String).orEmpty().let { t -> Explanation.Check(m["ok"] == true, t, m["short"] as? String ?: t) }
         }
+        // Сборка 335: таблица и строки причин; в записях до неё их нет.
+        fun option(v: Any?): Explanation.Option? = (v as? List<Any?>)?.let { a ->
+            Explanation.Option(a.getOrNull(0) as? String ?: return@let null, (a.getOrNull(1) as? Double)?.toInt() ?: return@let null, (a.getOrNull(2) as? Double)?.toInt() ?: return@let null,
+                a.getOrNull(3) as? String, a.getOrNull(4) == true)
+        }
+        val table = (o["table"] as? Map<String, Any?>)?.let { t ->
+            option(t["typed"])?.let { Explanation.Table((t["words"] as? List<Any?>).orEmpty().mapNotNull(::option), it, t["known"] == true) }
+        }
+        val why = (o["why"] as? List<Any?>).orEmpty().mapNotNull { v ->
+            val a = v as? List<Any?> ?: return@mapNotNull null
+            (a.getOrNull(1) as? String)?.let { Explanation.Check(a[0] != "no", it, rule = a[0] == "rule", name = a.getOrNull(2) as? String ?: "") }
+        }
         val auto = str("auto")
         val x = Explanation(typed, letters, candidates, (o["typedFreq"] as? Double)?.toInt(),
-            Explanation.Decision(auto, checks, (o["rule"] as? String).orEmpty()), Suggestions.None,
-            tuning = (o["tuning"] as? String) ?: TouchTuning.PORTRAIT.name)
+            Explanation.Decision(auto, checks, (o["rule"] as? String).orEmpty(), why), Suggestions.None,
+            tuning = (o["tuning"] as? String) ?: TouchTuning.PORTRAIT.name, table = table)
         val layout = (o["layout"] as? Map<String, Any?>)?.let { k ->
             KeyLayout(
                 lang = com.involta.voice.keys.Lang.entries.firstOrNull { it.tag == k["lang"] } ?: com.involta.voice.keys.Lang.RU,

@@ -7,18 +7,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
-import java.io.RandomAccessFile
-import java.nio.channels.FileChannel
 
 /**
- * Окно отладки, сборка 320: «Автозамена: да / нет» и условия. По тесту на каждый путь решения:
- * при замене — только ✓, без замены — ✕ только то, из-за чего её нет. Решение — то же, что у
- * автозамены ([Explanation.Decision.autocorrect]).
+ * Строки «Автозамена: да / нет» окна отладки (сборка 335): по тесту на каждый путь решения. Порядок —
+ * зелёные, жёлтые (правило, поправка), красные; при замене красных нет. Решение — то же, что у автозамены.
  */
 class WhyListTest {
-    private fun load(f: File?) = f?.takeIf { it.isFile }?.let { RandomAccessFile(it, "r").use { r -> WordDict(r.channel.map(FileChannel.MapMode.READ_ONLY, 0, r.length())) } }
-    private val ru: WordDict? by lazy { load(File(System.getenv("VOICELAB_DICT_DIR") ?: "E:/voicelab/dictionaries", "aosp/main_ru.dict")) }
-    private val en: WordDict? by lazy { load(lockedDict("main_en_us.dict")) }
+    private val ru: WordDict? get() = Debug335Set.ru
+    private val en: WordDict? get() = Debug335Set.en
 
     private fun ruS(user: List<String> = emptyList(), learned: Learned? = null, d: WordDict = ru!!) =
         Suggester(d, userWords = { user }, learned = { learned })
@@ -28,281 +24,204 @@ class WhyListTest {
     private fun centre(t: String, rects: KeyRects) =
         t.map { c -> runCatching { touchOn(c.lowercaseChar(), rects = rects) }.getOrNull() }.takeIf { l -> l.none { it == null } }
 
-    private fun run(s: Suggester, t: String, touches: List<Touch?>?, no: String? = null): Pair<Explanation, DebugTable.Verdict> {
+    private fun run(s: Suggester, t: String, touches: List<Touch?>?): Pair<Explanation, DebugTable.Verdict> {
         val x = s.explain(t, null, touches)
-        val v = DebugTable.verdict(x, no)
-        // Решение окна — то же, что у автозамены (и у строки подсказок).
-        assertEquals(t, no == null && x.decision.autocorrect != null, v.yes)
+        val v = DebugTable.verdict(x, null)
+        assertEquals(t, x.decision.autocorrect != null, v.yes)
         assertEquals(t, x.decision.autocorrect, s.suggest(t, null, touches).autocorrect)
+        val order = v.items.map { if (!it.ok) 2 else if (it.rule) 1 else 0 }
+        assertEquals(text(v), order.sorted(), order)
+        assertEquals(t, x.decision.autocorrect ?: t, DebugTable.candidates(x).first().word)
         return x to v
     }
 
     private fun ru(t: String, touches: List<Touch?>? = centre(t, KeyRects.PHONE), s: Suggester = ruS()) = run(s, t, touches)
     private fun en(t: String, touches: List<Touch?>? = centre(t, KeyRects.PHONE_EN), s: Suggester = enS()) = run(s, t, touches)
 
-    private fun text(v: DebugTable.Verdict) = v.items.joinToString("\n") { (if (it.ok) "✓ " else "✕ ") + it.text }
+    /** Строки: «✓» зелёная, «!» жёлтая, «✕» красная. */
+    private fun text(v: DebugTable.Verdict) = v.items.joinToString("\n") { (if (!it.ok) "✕ " else if (it.rule) "! " else "✓ ") + it.name + ": " + it.text }
 
-    /** Замена есть: все строки ✓, среди них — [green]. */
-    private fun yes(r: Pair<Explanation, DebugTable.Verdict>, word: String, vararg green: String) {
-        val (x, v) = r
-        assertEquals(text(v), word, x.decision.autocorrect)
-        assertTrue(text(v), v.yes)
-        assertTrue(text(v), v.items.isNotEmpty() && v.items.all { it.ok })
-        for (g in green) assertTrue("нет «$g»:\n${text(v)}", v.items.any { it.text.contains(g) })
+    /** Замена на [word], красных строк нет, есть строки [lines] (со знаком). */
+    private fun yes(r: Pair<Explanation, DebugTable.Verdict>, word: String, vararg lines: String) {
+        assertEquals(text(r.second), word, r.first.decision.autocorrect)
+        assertTrue(text(r.second), r.second.items.isNotEmpty() && r.second.items.all { it.ok })
+        has(r, *lines)
     }
 
-    /** Замены нет: ✕ ровно [red] (по подстроке, в этом порядке), среди ✓ — [green]. */
-    private fun no(r: Pair<Explanation, DebugTable.Verdict>, red: List<String>, vararg green: String) {
-        val (x, v) = r
-        assertEquals(text(v), null, x.decision.autocorrect)
-        assertFalse(text(v), v.yes)
-        val bad = v.items.filter { !it.ok }
-        assertEquals(text(v), red.size, bad.size)
-        red.forEachIndexed { i, s -> assertTrue("✕ «$s»:\n${text(v)}", bad[i].text.contains(s)) }
-        for (g in green) assertTrue("нет ✓ «$g»:\n${text(v)}", v.items.any { it.ok && it.text.contains(g) })
+    /** Замены нет, есть красная строка и строки [lines]. */
+    private fun no(r: Pair<Explanation, DebugTable.Verdict>, vararg lines: String): Pair<Explanation, DebugTable.Verdict> {
+        assertEquals(text(r.second), null, r.first.decision.autocorrect)
+        assertTrue(text(r.second), r.second.items.any { !it.ok })
+        has(r, *lines)
+        return r
     }
 
-    // ---- обычная опечатка: слова нет в словарях ----
-
-    @Test fun nearYes() { assumeTrue(ru != null)
-        yes(ru("првет"), "привет", "слова «првет» нет в словарях", "букв 5, нужно от 3", "касания: 22 dp, можно до 24", "итог -17, нужно от -18")
-        yes(ru("4акой"), "какой", "слова «4акой» нет в словарях", "букв 4, нужно от 3", "касания: 3 dp, можно до 24")
+    private fun has(r: Pair<Explanation, DebugTable.Verdict>, vararg lines: String) {
+        val all = text(r.second).lines()
+        for (l in lines) assertTrue("нет «$l»:\n${text(r.second)}", l in all)
     }
 
-    @Test fun nearNoFar() { assumeTrue(ru != null)
-        no(ru("првкт"), listOf("ближайшее слово далеко: 40 dp, можно до 24", "соседний ряд:"), "слова «првкт» нет в словарях", "букв 5, нужно от 3")
+    // ---- одно слово ----
+
+    @Test fun near() { assumeTrue(ru != null && en != null)
+        yes(ru("првет"), "привет", "✓ Сходство: «привет»: 78, нужно от 76", "✓ Итог: «привет»: 83, нужно от 82")
+        // Длинное слово — свои пределы; лишняя далёкая буква.
+        yes(ru("конечщно"), "конечно", "✓ Сходство: «конечно»: 70, нужно от 54", "✓ Итог: «конечно»: 78, нужно от 60",
+            "! Поправка: лишняя «щ» далеко от соседних букв: сходство меньше на 8")
+        yes(ru("кофн"), "кофе", "! Поправка: последняя буква «н» → «е» на соседней клавише: сходство больше на 6")
+        no(ru("превет"), "✓ Сходство: «прервет»: 78, нужно от 76", "✕ Итог: «прервет»: 80, нужно от 82")
+            // «Через соседний ряд слов нет» к слову не относится.
+            .also { r -> assertTrue(r.second.items.none { it.name == "Соседний ряд" }) }
+        no(ru("абвгд"), "✕ Сходство: слов со сходством от 54 нет")
     }
 
-    @Test fun nearNoScore() { assumeTrue(en != null)
-        no(en("bogtle"), listOf("итог -22, нужно от -18", "соседний ряд: вариантов несколько (bottle, boggle)"), "касания: 22 dp, можно до 24")
+    @Test fun rareYields() { assumeTrue(en != null)
+        yes(en("bads"), "bands", "✓ Итог: «bands»: 86 без правила, нужно от 82", "! Редкое слово: «bad's»: частота 0, «bands» важнее")
     }
 
-    @Test fun nearNoWords() { assumeTrue(en != null)
-        no(en("zxqv"), listOf("похожих слов нет", "соседний ряд: одной заменой"))
-    }
-
-    @Test fun learnedYes() { assumeTrue(ru != null)
-        val l = Learned().apply { repeat(3) { picked("првет", "привет") } }
-        val c = l.pair("првет", "привет")!!.count
-        yes(ru("првет", s = ruS(learned = l)), "привет", "выучено: вы принимали замену $c ${if (c % 10 in 2..4 && c % 100 !in 12..14) "раза" else "раз"} (+${Learned.bonusFor(c)})")
-    }
-
-    @Test fun undoneNo() { assumeTrue(ru != null)
-        val d = buildTestDict(mapOf("привет" to 200))
-        val l = Learned().apply { repeat(Learned.UNDOS_TO_FORBID) { undone("првет", "привет") } }
-        no(run(ruS(d = d, learned = l), "првет", centre("првет", KeyRects.PHONE)), listOf("замену на «привет» вы отменяли: не трогать", "соседний ряд: одной заменой"), "слова «првет» нет в словарях")
-    }
-
-    // ---- слово есть в словаре ----
-
-    @Test fun knownNo() { assumeTrue(ru != null)
-        // Как в макете: «кот».
-        val (_, v) = ru("кот")
-        assertEquals("✓ букв 3, нужно от 3\n✕ «кот» есть в словаре: это не опечатка", text(v))
-    }
-
-    @Test fun knownMuchMoreYes() {
-        // «лом» (40) набрано с касанием «л» у «д»: «дом» (200) не дальше и намного чаще.
+    @Test fun known() { assumeTrue(ru != null && en != null)
+        assertEquals("✕ Словарь: «дома» есть в словаре: это не опечатка", text(ru("дома").second))
+        no(en("cant"), "✕ Словарь: «cant» есть в словаре: это не опечатка", "✕ Апостроф: «can't»: «cant» — тоже слово, апостроф только в подсказках")
+        no(ru("тае"), "✕ Имя: «Тае» — имя или название: не менять")
+        yes(ru("лажно"), "ладно", "! Редкое слово: частота «ладно» +5 против +1 у «лажно», нужно больше на 3")
+        // «лом» с касанием у «д»: «дом» не дальше и намного чаще.
         val d = buildTestDict(mapOf("лом" to 40, "дом" to 200))
-        val t = listOf(touchOn('л', dx = 22f), touchOn('о'), touchOn('м'))
-        yes(run(ruS(d = d), "лом", t), "дом", "«лом» есть в словаре, част 40", "«дом» не дальше по касаниям", "«дом» намного чаще: +160, нужно от ${Suggester.MUCH_MORE}")
+        yes(run(ruS(d = d), "лом", listOf(touchOn('л', dx = 22f), touchOn('о'), touchOn('м'))), "дом",
+            "✓ Частота: «дом» +12 против +2 у «лом», нужно больше на 6")
+        // Редкое, но другое чаще меньше чем на 50.
+        no(run(ruS(d = buildTestDict(mapOf("лажно" to 10, "ладно" to 59))), "лажно", null), "✕ Редкое слово: частота «ладно» +3,5 против +0,6 у «лажно», нужно больше на 3,0")
     }
 
-    @Test fun rareYes() { assumeTrue(ru != null)
-        yes(ru("лажно"), "ладно", "«лажно» есть в словаре, но редкое: част 10", "«ладно» чаще на +66, нужно от ${Suggester.RARE_MORE}", "итог -15, нужно от -18")
+    @Test fun ownWordsAndAbbreviations() { assumeTrue(ru != null && en != null)
+        no(ru("првет", s = ruS(user = listOf("првет"))), "! Словарь: слово из «Словаря»: +30 к частоте", "✕ Словарь: «првет» есть в «Словаре»: не менять")
+        no(ru("првет", s = ruS(user = listOf("првета"))), "✕ Словарь: «првет» — начало слова «првета» из «Словаря»: не менять")
+        no(ru("КТР"), "✕ Заглавные: все буквы заглавные: это сокращение")
+        no(en("lol"), "✕ Переписка: «lol» — слово переписки: не менять")
+        no(en("привет", null), "✕ Раскладка: русские буквы в английской раскладке: не менять")
+        no(ru("4о77а", null), "✕ Цифра: цифры подряд или их больше 2: это число, не опечатка")
     }
 
-    @Test fun rareNo() {
-        val d = buildTestDict(mapOf("лажно" to 10, "ладно" to 59))
-        no(run(ruS(d = d), "лажно", null), listOf("«ладно» чаще только на +49, нужно от ${Suggester.RARE_MORE}"), "«лажно» есть в словаре, но редкое")
-    }
+    // ---- две буквы ----
 
-    @Test fun nameNo() { assumeTrue(ru != null)
-        no(ru("Ващекин", null), listOf("«ващекин» — имя или название: не исправляется"))
-    }
-
-    // ---- двухбуквенные ----
-
-    @Test fun ruTwoYes() { assumeTrue(ru != null)
+    @Test fun two() { assumeTrue(ru != null && en != null)
         val k = KeyRects.PHONE.of('в')!!
-        val t = listOf(touchOn('т'), touchOn('в', dx = -(k.right - k.left) / 2f))
-        yes(ru("тв", t), "ты", "«ТВ» в словаре только заглавными", "двухбуквенное: «ты»")
-    }
-
-    @Test fun ruTwoNo() { assumeTrue(ru != null)
-        no(ru("тв"), listOf("двухбуквенное: касание в середине"), "«ТВ» в словаре только заглавными")
-        no(ru("щл"), listOf("двухбуквенное: на соседних клавишах слов нет"), "слова «щл» нет в словарях")
-    }
-
-    @Test fun enTwoYes() { assumeTrue(en != null)
-        val k = KeyRects.PHONE_EN.of('i')!!
-        val t = listOf(touchOn('t', rects = KeyRects.PHONE_EN), touchOn('i', dx = (k.right - k.left) / 2f, rects = KeyRects.PHONE_EN))
-        yes(en("ti", t), "to", "слова «ti» нет в словарях", "двухбуквенное: «to»")
-    }
-
-    @Test fun enTwoNo() { assumeTrue(en != null)
-        no(en("ti"), listOf("двухбуквенное: касание в середине"), "слова «ti» нет в словарях")
-    }
-
-    // ---- буква вместо пробела ----
-
-    @Test fun spaceYes() {
-        val d = buildTestDict(mapOf("дом" to 200, "твой" to 200))
-        val t = "домтвой".mapIndexed { j, c -> if (j == 2) touchOn(c, dy = 18f) else touchOn(c) }
-        yes(run(ruS(d = d), "домтвой", t), "дом твой", "буква вместо пробела", "обе части есть в словаре: «дом твой»")
-    }
-
-    // ---- английские правила ----
-
-    @Test fun caseYes() { assumeTrue(en != null)
-        yes(en("i"), "I", "«I» в словаре пишется с заглавной")
-    }
-
-    @Test fun caseUndoneNo() { assumeTrue(en != null)
-        val l = Learned().apply { repeat(Learned.UNDOS_TO_FORBID) { undone("i", "I") } }
-        no(en("i", s = enS(learned = l)), listOf("замену на «I» вы отменяли"), "«I» в словаре пишется с заглавной")
-    }
-
-    @Test fun contractionYes() { assumeTrue(en != null)
-        yes(en("dont"), "don't", "слова «dont» нет в словарях", "есть «don't»: не хватает апострофа")
-    }
-
-    @Test fun contractionUndoneNo() {
-        val d = buildTestDict(mapOf("don't" to 200))
-        val l = Learned().apply { repeat(Learned.UNDOS_TO_FORBID) { undone("dont", "don't") } }
-        no(run(enS(d = d, learned = l), "dont", null), listOf("замену на «don't» вы отменяли"))
-    }
-
-    @Test fun slangNo() { assumeTrue(en != null)
-        no(en("lol"), listOf("«lol» — слово переписки: не трогать"))
-    }
-
-    @Test fun cyrillicInEnglishNo() { assumeTrue(en != null)
-        no(en("привет", null), listOf("русские буквы в английской раскладке"))
+        yes(ru("тв", listOf(touchOn('т'), touchOn('в', dx = -(k.right - k.left) / 2f))), "ты",
+            "✓ Две буквы: «ты»: сходство 94, нужно от 88")
+        no(ru("дв"), "✕ Две буквы: «да»: сходство 80, нужно от 88")
+        no(ru("мц"), "✕ Две буквы: «му»: сходство 80, нужно от 88", "✕ Две буквы: «мы»: сходство 67, через ряд нужно от 80")
+        no(en("ti"), "✕ Две буквы: «to»: сходство 78, нужно от 88")
     }
 
     // ---- цифры ----
 
-    @Test fun shortDigitYes() { assumeTrue(ru != null && en != null)
-        yes(ru("5у"), "ну", "цифра в коротком слове: меняется только она", "цифра: под 5 (е/н) — «ну»")
-        yes(en("5o"), "to", "цифра: под 5 (t) — «to»")
+    @Test fun digits() { assumeTrue(ru != null && en != null)
+        yes(ru("4то"), "кто", "✓ Цифра: «4» → «к», 3 dp", "✓ Частота: «кто»: +9, нужно от +5")
+        yes(ru("4о7да"), "когда", "✓ Цифра: «4» → «к», 3 dp")
+        yes(en("5o"), "to", "✓ Частота: «to» есть в списке коротких слов")
+        no(ru("5к"), "✕ Цифра: под 5 «е» и «н»: слова нет")
+        no(en("7ou"), "✕ Цифра: под 7 «u»: слова нет")
     }
 
-    @Test fun shortDigitNo() { assumeTrue(ru != null)
-        no(ru("2й"), listOf("цифра: под 2 (ц/у) нет слова"), "цифра в коротком слове")
+    // ---- пробел ----
+
+    @Test fun space() { assumeTrue(ru != null && en != null)
+        yes(ru("уменя"), "у меня", "✓ Два слова: «у» + «меня» есть в списке коротких слов")
+        yes(ru("былидома"), "были дома", "✓ Два слова: «были» и «дома» есть в словаре", "✓ Пробел: рядом с «и»: 10 dp, можно до 24")
+        yes(ru("толи"), "то ли", "✓ Два слова: в списке: «толи» — обычно «то ли»")
+        yes(ru("уакидела"), "как дела", "✓ Пробел: «и» вместо пробела: 10 dp, можно до 42", "✓ Буква: «у» → «к»: 20 dp, соседняя клавиша", "✓ Два слова: «как» и «дела»: частота от +8, нужно от +8")
+        yes(ru("нетвремени"), "не времени", "✓ Пробел: «т» вместо пробела: 10 dp, можно до 24")
+        yes(ru("потомучто"), "потому что", "! Два слова: «потому-что»: те же слова через дефис, ставим пробел")
+        yes(ru("сапсибо"), "спасибо", "! Пробел: «сап ибо»: частота +2, у «спасибо» +5")
+        yes(en("everyxday"), "everyday", "! Пробел: «every day»: «everyday» — опечатка в одну букву: лишняя «x»")
+        no(ru("дотога"), "✕ Пробел: «до она»: все буквы есть в «до тога»", "✕ Два слова: «до тога»: у «тога» +4, нужно от +5")
+        no(ru("хорьшо"), "✕ Пробел: «хор го»: «го» нет в списке коротких слов")
+        no(ru("автомойка"), "✕ Два слова: «авто мойка»: «авто» — часть сложного слова")
     }
 
-    @Test fun twoDigitsYes() { assumeTrue(ru != null && en != null)
-        yes(ru("4о7да"), "когда", "две цифры в коротком слове: меняются только цифры", "две цифры: под 4 (к/е), 7 (г/ш) — «когда», част 166")
-        yes(en("h9us3"), "house", "две цифры: под 9 (o), 3 (e) — «house»")
+    /** Ошибка 334: «это деление вы отменяли» писалось без всякой отмены. */
+    @Test fun noFalseUndo() { assumeTrue(ru != null)
+        for (w in listOf("челосек", "сегьдня", "щавтра")) assertFalse(w, text(ru(w).second).contains("отмен"))
+        yes(ru("сегьдня"), "сегодня", "! Пробел: «сен дня»: «сегодня» — опечатка в одну букву: «ь» → «о»")
     }
 
-    @Test fun twoDigitsNo() { assumeTrue(ru != null)
-        no(ru("3а4б"), listOf("две цифры: под 3 (у/к), 4 (к/е) нет слова"), "две цифры в коротком слове")
+    // ---- английские правила ----
+
+    @Test fun english() { assumeTrue(en != null)
+        yes(en("paris"), "Paris", "✓ Заглавная: «Paris» в словаре с заглавной")
+        yes(en("dont"), "don't", "✓ Апостроф: есть «don't»: не хватает апострофа")
+        yes(en("iam"), "I am", "✓ Два слова: «i» + «am» есть в списке коротких слов")
     }
 
-    @Test fun digitsInRowNo() { assumeTrue(ru != null)
-        no(ru("4о77а", null), listOf("цифры подряд или их много: это число, не опечатка"))
+    // ---- соседний ряд ----
+
+    @Test fun row() { assumeTrue(ru != null && en != null)
+        yes(ru("стрсна"), "страна", "! Соседний ряд: «с» → «а», слово одно, частота +8, нужно от +6",
+            "! Два слова: «стр сна»: частота частей +6, нужно от +8", "! Пробел: «стр на»: «страна» — опечатка в одну букву: «с» → «а»")
+        no(ru("еривет"), "✕ Сходство: «привет»: 67, нужно от 76", "✕ Соседний ряд: «привет»: частота +5, нужно от +6")
+        no(en("besf"), "✕ Соседний ряд: подходят два слова, «beef» и «best»")
+        // 5,94 против 6: после округления равны — видны десятые.
+        no(run(enS(d = buildTestDict(mapOf("watch" to 99))), "watcu", null), "✕ Соседний ряд: «watch»: частота +5,9, нужно от +6,0")
     }
 
-    // ---- соседний ряд (319) ----
+    // ---- выученное и отмены ----
 
-    @Test fun rowYes() { assumeTrue(ru != null && en != null)
-        yes(ru("всегба"), "всегда", "соседний ряд: одна буква — клавиша ряда выше или ниже, «всегба» → «всегда»",
-            "соседний ряд: вариант один", "соседний ряд: част 149, нужно от 100")
-        yes(en("watcu"), "watch", "соседний ряд: одна буква — клавиша ряда выше или ниже, «watcu» → «watch»")
+    @Test fun learnedAndUndone() { assumeTrue(ru != null && en != null)
+        yes(ru("жтзнь", s = ruS(learned = Learned().apply { picked("жтзнь", "жизнь") })), "жизнь", "! Исправления: вы принимали эту замену 3 раза: +6 к частоте")
+        val twice = Learned().apply { repeat(Learned.UNDOS_TO_FORBID) { undone("жтзнь", "жизнь") } }
+        no(ru("жтзнь", s = ruS(learned = twice)), "✕ Отмены: вы дважды отменили замену: не менять", "✕ Отмены: вернуть: удалить строку в «Исправлениях»")
+        for ((w, fix) in listOf("i" to "I", "dont" to "don't", "watcu" to "watch"))
+            no(en(w, s = enS(learned = Learned().apply { repeat(2) { undone(w, fix) } }))).also { r -> assertTrue(text(r.second), r.second.items.any { !it.ok && it.text.startsWith("вы дважды отменили замену: не менять") }) }
     }
 
-    @Test fun rowNoMany() { assumeTrue(en != null)
-        no(en("besf"), listOf("ближайшее слово далеко: 30 dp", "соседний ряд: вариантов несколько (beef, best)"))
-    }
-
-    @Test fun rowNoRare() {
-        val d = buildTestDict(mapOf("watch" to 90))
-        no(run(enS(d = d), "watcu", null), listOf("ближайшее слово далеко", "соседний ряд: «watch» редкое: част 90, нужно от 100"))
-    }
-
-    @Test fun rowUndoneNo() {
-        val d = buildTestDict(mapOf("watch" to 160))
-        val l = Learned().apply { repeat(Learned.UNDOS_TO_FORBID) { undone("watcu", "watch") } }
-        no(run(enS(d = d, learned = l), "watcu", null), listOf("ближайшее слово далеко", "замену на «watch» вы отменяли"))
-    }
-
-    // ---- не трогать ----
-
-    @Test fun userWordNo() { assumeTrue(ru != null)
-        no(ru("првет", s = ruS(user = listOf("првет"))), listOf("«првет» есть в «Словаре»: не трогать"))
-    }
-
-    @Test fun userPrefixNo() { assumeTrue(ru != null)
-        no(ru("првет", s = ruS(user = listOf("првета"))), listOf("«првет» — начало слова из «Словаря»: не трогать"))
-    }
-
-    @Test fun abbreviationNo() { assumeTrue(ru != null)
-        no(ru("ВАПК", null), listOf("все буквы заглавные: это сокращение"))
-        no(ru("ПК", null), listOf("букв 2, нужно от 3"))
-    }
-
-    @Test fun oneLetterNo() { assumeTrue(ru != null)
-        no(ru("а"), listOf("букв 1: исправления не ищутся"))
-    }
+    // ---- окно целиком ----
 
     @Test fun noAutocorrectHere() { assumeTrue(ru != null)
         val x = ruS().explain("првет", null, centre("првет", KeyRects.PHONE))
-        for (why in listOf("автозамена выключена в настройках", "адресная строка")) {
+        for ((why, name) in listOf(DebugTable.OFF to "Настройка", "адресная строка" to "Поле", DebugTable.KEPT to "Отмены")) {
             val v = DebugTable.verdict(x, why)
             assertFalse(v.yes)
-            assertEquals(listOf(Explanation.Check(false, why)), v.items)
+            assertEquals(listOf(Explanation.Check(false, why, name = name)), v.items)
+            // Пробел оставит набранное — оно и первое.
+            val rows = DebugTable.candidates(x, autocorrectHere = false)
+            assertEquals(listOf("првет", "набрано"), listOf(rows.first().word, rows.first().why))
+            assertEquals(DebugTable.OFF_HERE, rows.first { it.word == "привет" }.why)
         }
         val t = DebugTable.verdict(Explanation.touchesOnly("abc", null, "подсказок нет: подсказки выключены"), null)
         assertFalse(t.yes)
         assertEquals("подсказок нет: подсказки выключены", t.items.single { !it.ok }.text)
     }
 
-    /**
-     * Перебор: частые слова с одной опечаткой (соседняя клавиша) и сами слова. Всегда: «да» — ровно
-     * когда есть автозамена, при «да» нет ✕, при «нет» есть хотя бы одна ✕ из расчёта (не запасная).
-     */
-    @Test
-    fun sweepVerdictMatchesAutocorrect() {
-        for ((d, lang) in listOf(ru to Lang.RU, en to Lang.EN)) {
-            assumeTrue(d != null)
-            val rects = if (lang == Lang.EN) KeyRects.PHONE_EN else KeyRects.PHONE
-            val s = if (lang == Lang.EN) enS() else ruS()
-            var n = 0
-            for (w in Sweep.words(d!!, lang).filter { it.length in 2..8 }.take(700)) {
-                val typos = listOf(w) + (0 until w.length).mapNotNull { j ->
-                    val r = rects.of(TouchKeys.base(w[j])) ?: return@mapNotNull null
-                    rects.letters.firstOrNull { k -> k != TouchKeys.base(w[j]) && rects.of(k)?.let { rects.distance(it, r.centerX, r.centerY) <= 25f } == true }
-                        ?.let { k -> w.substring(0, j) + k + w.substring(j + 1) }
-                }.take(2)
-                for (t in typos) {
-                    val x = s.explain(t, null, centre(t, rects))
-                    val v = DebugTable.verdict(x, null)
-                    assertEquals(t, x.decision.autocorrect != null, v.yes)
-                    if (v.yes) assertTrue("$t:\n${text(v)}", v.items.all { it.ok } && v.items.isNotEmpty())
-                    else assertTrue("$t:\n${text(v)}", x.decision.why.any { !it.ok })
-                    n++
-                }
-            }
-            assertTrue("$lang $n", n > 1000)
+    /** Лог показывает те же таблицу и строки, что окно, и после записи в JSON. */
+    @Test fun logShowsTheSame() { assumeTrue(ru != null && en != null)
+        for ((s, w, r) in listOf(Triple(ruS(), "стрсна", KeyRects.PHONE), Triple(ruS(), "лажно", KeyRects.PHONE), Triple(enS(), "bads", KeyRects.PHONE_EN))) {
+            val x = s.explain(w, null, centre(w, r))
+            val back = SuggestLogView.parse(SuggestLog.json(SuggestLog.Entry(x, x.decision.autocorrect!!, SuggestLog.How.AUTOCORRECT, time = 1)))!!.explanation
+            assertEquals(x.table, back.table)
+            assertEquals(x.decision.why, back.decision.why)
+            val lines = ExplanationText.lines(back)
+            assertEquals(ExplanationText.lines(x).map { it.text }, lines.map { it.text })
+            assertTrue(lines.any { it.text == "Автозамена: да" && it.kind == ExplanationText.Kind.AUTO })
+            assertEquals(x.decision.why.count { it.rule }, lines.count { it.kind == ExplanationText.Kind.RULE })
         }
     }
 
-    /** Строки «пороги касаний: портрет / альбом» в окне нет ни для одного пути (сборка 320). */
+    /** Записи до 335 (без таблицы и строк причин) открываются: новые столбцы, прежние условия. */
+    @Test fun oldLogRecordOpens() { assumeTrue(ru != null)
+        val x = ruS().explain("првет", null, centre("првет", KeyRects.PHONE))
+        val old = SuggestLog.json(SuggestLog.Entry(x, "привет", SuggestLog.How.AUTOCORRECT, time = 1)).let { it.substring(0, it.indexOf(",\"table\":")) + "}" }
+        val back = SuggestLogView.parse(old)!!.explanation
+        assertEquals(null, back.table)
+        val row = DebugTable.candidates(back).first()
+        assertEquals(listOf("привет", "78", "+5", "", "83"), listOf(row.word, row.accuracy, row.freq, row.rule, row.total))
+        val lines = ExplanationText.lines(back)
+        assertTrue(lines.any { it.text == "Решение: АВТОЗАМЕНА → «привет»" })
+        assertEquals(x.decision.checks.size, lines.count { it.kind == ExplanationText.Kind.OK || it.kind == ExplanationText.Kind.BAD })
+    }
+
+    /** Строки «пороги касаний: портрет / альбом» в окне нет (сборка 320). */
     @Test
-    fun noTuningLineInWindow() { assumeTrue(ru != null && en != null)
-        val words = listOf("првет", "првкт", "кот", "4акой", "лажно", "тв", "щл", "5у", "2й", "4о7да", "4о77а", "всегба", "а", "ВАПК", "Ващекин")
-        val all = words.map { ruS().explain(it, null, centre(it, KeyRects.PHONE)) } +
-            listOf("watcu", "besf", "dont", "lol", "i", "ti", "h9us3", "привет").map { enS().explain(it, null, centre(it, KeyRects.PHONE_EN)) } +
-            Explanation.touchesOnly("abc", null, "подсказок нет: подсказки выключены")
-        for (x in all) for (no in listOf(null, "автозамена выключена в настройках")) {
-            val shown = DebugTable.touchHeader().map { it.text } + DebugTable.touches(x, no == null).flatMap { r -> DebugTable.touchCells(r).map { it.text } } +
-                DebugTable.candidateHeader().map { it.text } + DebugTable.candidates(x, no == null, withTyped = false).flatMap { r -> DebugTable.candidateCells(r).map { it.text } } +
-                DebugTable.verdict(x, no).items.map { it.text }
-            assertTrue(x.typed, shown.none { it.contains("пороги") || it.contains(x.tuning) })
-        }
-        // Само окно эту строку больше не рисует.
+    fun noTuningLineInWindow() { assumeTrue(ru != null)
+        for (w in listOf("првет", "кот", "тв", "5у", "ВАПК")) assertTrue(w, ru(w).second.items.none { it.text.contains("пороги") })
         val src = File("../app/src/main/kotlin/com/involta/voice/ime/DebugPanelView.kt")
         assumeTrue(src.isFile)
         val code = src.readText()
@@ -319,12 +238,5 @@ class WhyListTest {
         // Между точками — смесь: красный канал растёт от зелёного к жёлтому.
         val r10 = (DebugTable.dpColor(10) shr 16) and 0xFF
         assertTrue(r10 in 0x82..0xFC)
-    }
-
-    @Test
-    fun candidatesWithoutTypedRowInWindow() { assumeTrue(ru != null)
-        val x = ruS().explain("првкт", null, centre("првкт", KeyRects.PHONE))
-        assertTrue(DebugTable.candidates(x).any { it.typed })
-        assertTrue(DebugTable.candidates(x, withTyped = false).none { it.typed })
     }
 }

@@ -2,7 +2,8 @@
 # Collects the files of the GitHub release (model, dictionaries, SAGE) from local
 # directories into one flat folder and checks every sha256 against the lock files.
 # Nothing is uploaded: attach the files of the output folder to the release by hand.
-# Each lock file names its release (assets_url): the dictionaries are in v1.1, the model and SAGE in v1.0.
+# Each lock file names its release (assets_url): the dictionaries are in v1.1, the model and SAGE in v1.0;
+# a 4th column with a full https:// address is a file of another release (main_ru-v27.dict in v1.2).
 # The terms dictionary (build 323) is in dictionaries.lock too: DICT_SRC/terms/terms_dictionary-v1.txt,
 # a copy of tools/dict/terms_dictionary-v1.txt (LF line endings, or the sha256 differs).
 # Fonts are not release assets: Volki comes from github.com/Involta/volki (tools/fetch-volki.sh),
@@ -38,6 +39,8 @@ add() {
     if [[ $a =~ ^[0-9]+$ ]]; then path=$b; else path=$a; fi
     # Asset name: 4th column (release name) if present, otherwise the file name.
     name=${c:-$(basename "$path")}
+    # Full address in the 4th column: the asset name is its last part.
+    [[ $name == https://* ]] && name=${name##*/}
     if [ -n "${seen[$name]:-}" ]; then
       echo "error: asset name $name is used twice ($lock and ${seen[$name]})" >&2; exit 1
     fi

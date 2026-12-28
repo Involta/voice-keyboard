@@ -94,6 +94,10 @@ object EnShortDigit {
         return if (ok) Option(w, cost, e?.freq ?: 0, "${lower[i]}→$c") else null
     }
 
+    /** Слово словаря под цифрами, которое не подошло — для таблицы отладки (сборка 335); [option] его не дал. */
+    fun almost(typed: String, spellings: (String) -> List<WordDict.Entry>): List<WordDict.Entry> =
+        listOfNotNull(spellings(typed.lowercase().map { c -> if (c.isDigit()) BELOW[c] ?: c else c }.joinToString("")).maxByOrNull { it.freq })
+
     /** Две цифры — обе на букву под ней; слово строчными, не «не слово», от [MIN_FREQ], не сокращение. */
     private fun twoOption(typed: String, model: TouchKeys, spellings: (String) -> List<WordDict.Entry>): Option? {
         val lower = typed.lowercase()

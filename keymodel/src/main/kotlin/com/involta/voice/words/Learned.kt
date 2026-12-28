@@ -298,6 +298,9 @@ class Learner private constructor(private val single: (() -> Learned?)?, private
     private var pending: Pair<String, String>? = null
     /** Набранное, возвращённое отменой: ждёт, что с ним сделают. */
     private var restored: String? = null
+    /** Слово, оставленное свайпом влево до пробела: отмена засчитается, когда его закончат как есть. */
+    private data class Left(val typed: String, val word: String, val lang: Lang)
+    private var left: Left? = null
     /** Раскладка последнего события: отмена и подтверждение идут в её хранилище (сборка 330). */
     private var lang: Lang = Lang.RU
 
@@ -305,10 +308,17 @@ class Learner private constructor(private val single: (() -> Learned?)?, private
 
     /** Слово закончено ([how]) в поле [field] на раскладке [lang]. */
     fun finished(typed: String, inserted: String, how: SuggestLog.How, lang: Lang, field: SuggestionRow.Field) {
+        val kept = left
+        left = null
         if (typed.isEmpty() || !Learned.allowed(lang, field)) { pending = null; restored = null; return }
         confirm()
         if (lang != this.lang) restored = null
         this.lang = lang
+        if (kept != null && how == SuggestLog.How.TYPED && kept.lang == lang && kept.typed == typed && inserted == typed) {
+            restored = null
+            count(kept)
+            return
+        }
         val l = store()
         val same = inserted.equals(typed, ignoreCase = true)
         when (how) {
@@ -335,11 +345,32 @@ class Learner private constructor(private val single: (() -> Learned?)?, private
         if (separatorKept) { store()?.keptTyped(typed); restored = null } else restored = typed
     }
 
+    /**
+     * Свайп влево до пробела: [typed] оставлено, пробел поставил бы [word]. Считается отменой пары, когда
+     * слово закончат ровно таким ([finished], [end]); дописали, стёрли или сняли отметку — [unkeep].
+     */
+    fun keep(typed: String, word: String, lang: Lang, field: SuggestionRow.Field) {
+        left = if (Learned.allowed(lang, field)) Left(typed, word, lang) else null
+    }
+
+    fun unkeep() { left = null }
+
+    /** Оставленное слово закончено: +1 отмена; запретили пару — слово «моё», как после второй отмены. */
+    private fun count(k: Left) {
+        lang = k.lang
+        if (store()?.undone(k.typed, k.word) == true) store()?.keptTyped(k.typed)
+    }
+
     /** Стал править заменённое слово — замена не подтверждена, но и не отменена. */
     fun edited() { pending = null }
 
     /** Ввод, отправка, ушёл из поля: последняя автозамена подтверждена. */
-    fun end() { confirm(); restored = null }
+    fun end() {
+        confirm()
+        restored = null
+        left?.let { count(it) }
+        left = null
+    }
 
     /** Отправил вводом [word] не из словаря, автозамена его не трогала. */
     fun sent(word: String, lang: Lang, field: SuggestionRow.Field) {

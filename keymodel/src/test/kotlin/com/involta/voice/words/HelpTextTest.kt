@@ -11,18 +11,43 @@ class HelpTextTest {
     @Test
     fun simpleSectionsWithActualValues() {
         val heads = HelpText.parts().filter { it.style == HelpText.Style.HEAD }.map { it.text }
-        assertEquals(listOf("Касания (таблица)", "Буквы по касаниям", "Кандидаты", "Когда клавиатура исправляет слово", "Промах мимо пробела", "Отмена", "Цифра вместо буквы", "Откуда пороги"), heads)
-        assertTrue(text.contains("до ${Suggester.AUTO_DP} dp"))
-        assertTrue(text.contains("от ${Suggester.LONG_WORD} букв (до ${Suggester.AUTO_DP_LONG} dp)"))
-        assertTrue(text.contains("Пропущенная или лишняя буква — +${TouchKeys.EDIT}, лишняя далёкая клавиша — +${TouchKeys.FAR_EXTRA}, две буквы местами — +${TouchKeys.SWAP}."))
-        assertTrue(text.contains("Итог = −цена + частота слова × ${Suggester.FREQ_WEIGHT}. Больше итог — лучше."))
+        assertEquals(listOf("Таблица слов", "Строки под таблицей", "Касания (таблица)", "Буквы по касаниям", "Когда слово исправляется", "Правила", "Промах мимо пробела", "Отмена", "Цифра вместо буквы", "Откуда пороги"), heads)
+        // Сборка 335: новая формула, пределы новой шкалы, точные пороги частоты и множитель.
+        assertTrue(text.contains("Итог = сходство + частота + правило."))
+        assertTrue(text.contains("Сходство — насколько слово похоже на то, что вы набрали."))
+        assertTrue(text.contains("Сходство = 100 − касания."))
+        assertTrue(text.contains("(от 0 до 255) × 0,06"))
+        assertTrue(text.contains("Слово до 6 букв: сходство от 76, итог от 82."))
+        assertTrue(text.contains("Слово от 7 букв: сходство от 54, итог от 60."))
+        for (n in listOf("100 (+6)", "50 (+3)", "75 (+4,5)", "125 (+7,5)", "140 (+8,4)", "60 (+3,6)")) assertTrue(n, text.contains(n))
+        for (c in listOf("Зелёные ✓", "Жёлтые ✓", "Красные ✕")) assertTrue(c, text.contains(c))
+        assertTrue(text.contains("Пропущенная или лишняя буква — ${TouchKeys.EDIT}, лишняя далёкая клавиша — ${TouchKeys.FAR_EXTRA}, две буквы местами — ${TouchKeys.SWAP}"))
         assertTrue(!text.contains("связь"))
         assertTrue(text.contains("подобраны вручную"))
         assertTrue(text.contains("По пробелу, переносу строки и знакам . , ! ? ; : ) ( [ ] { }"))
         assertTrue(text.contains("и цифры. При отправке («Отправить», «Готово») слово не исправляется."))
-        assertTrue(text.contains("Выученные исправления — до +${Learned.MAX_BONUS}."))
+        assertTrue(text.contains("замена, которую вы принимали, — до +${Learned.MAX_BONUS}."))
+        // Окно сборки 335: зелёная строка — только замена, до 5 слов, одного итога мало.
+        for (s in listOf("Зелёная строка — слово, которое поставит пробел. Если зелёной нет, слово остаётся как набрано.", "до ${Explanation.MAX_CANDIDATES} слов",
+            "Одного итога мало: и сходство, и итог")) assertTrue(s, text.contains(s))
+        for (gone in listOf("Редкое уступает", "Два слова слитно", "Не резать на редкие части", "Первая строка, зелёная", "почему нет", "«ставим»")) assertTrue(gone, !text.contains(gone))
         // Мелкие правила ушли из справки — они видны у конкретного слова.
-        for (gone in listOf("конец −", "редкое", "Без касания", "итог ≥")) assertTrue(gone, !text.contains(gone))
+        for (gone in listOf("конец −", "Без касания", "итог ≥", "Цена", "−цена")) assertTrue(gone, !text.contains(gone))
+    }
+
+    /** Каждое название проверки из кода объяснено в справке, лишних нет; правила названы так же, как в окне. */
+    @Test
+    fun checkNamesAreTheWindowNames() {
+        val dir = java.io.File("src/main/kotlin/com/involta/voice/words")
+        val code = listOf("Suggester.kt", "DebugTable.kt", "Explanation.kt").joinToString("\n") { java.io.File(dir, it).readText() }
+        val names = HelpText.CHECKS.map { it.first }
+        assertEquals(names.distinct(), names)
+        val direct = Regex("(?:\\b(?:ok|no|note|Lost)\\(|\\bname = |-> )\"([А-Я][а-я]+(?: [а-я]+)?)\"").findAll(code).map { it.groupValues[1] }.toSet()
+        assertTrue(direct.size > 15)
+        assertEquals(emptySet<String>(), direct - names.toSet())
+        for (n in names) assertTrue(n, code.contains("\"$n\"") && text.contains("• $n — "))
+        val rules = HelpText.parts().map { it.text }.let { it.subList(it.indexOf("Правила") + 2, it.indexOf("Промах мимо пробела")) }
+        for (r in rules) assertTrue(r, names.any { r.startsWith("• $it") })
     }
 
     @Test
@@ -35,9 +60,10 @@ class HelpTextTest {
 
     @Test
     fun exampleLineAddsUp() {
-        val c = Explanation.Candidate("привет", Explanation.Source.CORRECTION, "ь→т", 14, 81, 0, -14 + Suggester.weighted(81))
-        val ex = HelpText.parts(c).single { it.style == HelpText.Style.EXAMPLE && it.text.startsWith("привет:") }
-        assertEquals("привет:  −14 + ${Suggester.weighted(81)} = ${c.total}", ex.text)
+        val x = Suggester(buildTestDict(mapOf("привет" to 81))).explain("привеь", null, "привеь".map { touchOn(it) })
+        val r = DebugTable.rows(x.table!!, x.decision.autocorrect).first()
+        val ex = HelpText.parts(x).single { it.style == HelpText.Style.EXAMPLE && it.text.startsWith("привет:") }
+        assertEquals("привет:  ${r.option.accuracy} + 5 = ${r.total}", ex.text)
     }
 }
 

@@ -72,14 +72,14 @@ class Suggester(
         if (!typed.all { it.isLetter() || it == '-' || it == '\'' } && !DigitTypo.fixable(typed) && !shortDigit) {
             return Suggestions.None to if (explain) Explanation(typed, letters(typed, touches, model), emptyList(), null,
                 Explanation.Decision(null, listOf(Explanation.Check(false, "в слове не только буквы — подсказок нет")), "только подсказки",
-                    listOf(Explanation.Check(false, if (typed.any { it.isDigit() }) "цифры подряд или их много: это число, не опечатка"
-                        else "в слове не только буквы: не исправляется"))), Suggestions.None) else null
+                    listOf(if (typed.any { it.isDigit() }) Explanation.Check(false, "цифры подряд или их больше ${DigitTypo.MAX_DIGITS}: это число, не опечатка", name = "Цифра")
+                        else Explanation.Check(false, "в слове не только буквы: не менять", name = "Символы"))), Suggestions.None, table = Explanation.Table(emptyList(), Explanation.Option(typed, model.typedCost, 0), false)) else null
         }
         // Кириллица в английской раскладке — не английское слово (смешанный ввод).
         if (lang == Lang.EN && EnglishRules.foreign(typed)) {
             return Suggestions.None to if (explain) Explanation(typed, letters(typed, touches, model), emptyList(), null,
                 Explanation.Decision(null, listOf(Explanation.Check(false, "кириллица в английской раскладке — подсказок нет")), "только подсказки",
-                    listOf(Explanation.Check(false, "русские буквы в английской раскладке: не исправляется"))), Suggestions.None) else null
+                    listOf(Explanation.Check(false, "русские буквы в английской раскладке: не менять", name = "Раскладка"))), Suggestions.None, table = Explanation.Table(emptyList(), Explanation.Option(typed, model.typedCost, 0), false)) else null
         }
         val taught = learned()
         val own = taught?.ownWords().orEmpty()
@@ -289,7 +289,7 @@ class Suggester(
         // Двухбуквенное слово не из словаря: замена на частое слово только у края клавиши ([RuTwoLetter]).
         val ruAllowed = lang == Lang.RU && (exact == null || RuTwoLetter.abbreviation(typed, exact)) && !isUser && !userPrefix && RuTwoLetter.applies(typed)
         val ruTwo = if (!ruAllowed) null else RuTwoLetter.decide(typed, model, keys(), dict::find)?.let {
-            TwoLetter(it.word, it.why == RuTwoLetter.Why.FIX, it.text, it.short, it.hints, t.ruTwoMax, t.ruTwoMaxRow)
+            TwoLetter(it.word, it.why == RuTwoLetter.Why.FIX, it.text, it.short, it.hints, t.ruTwoMax, t.ruTwoMaxRow, it.options.map { o -> TwoOption(o.word, o.cost, o.limit, o.row, o.freq, o.word in RuTwoLetter.WORDS) }, it.margin)
         }
         // Английская раскладка: регистр по словарю («i» → «I») и сокращения без апострофа («dont» → «don't»).
         // Начало личного слова им не мешает («im» — начало «IME», всё равно «I'm»).
@@ -306,7 +306,7 @@ class Suggester(
         val enAllowed = en && !slang && contractions.isEmpty() && EnTwoLetter.applies(typed) &&
             (exact == null || EnTwoLetter.uppercaseOnly(typed, dict.spellings(typed)))
         val enTwo = if (!enAllowed) null else EnTwoLetter.decide(typed, model, keys(), dict::find)?.let {
-            TwoLetter(it.word, it.why == EnTwoLetter.Why.FIX, it.text, it.short, it.hints, t.enTwoMax, t.enTwoMaxRow)
+            TwoLetter(it.word, it.why == EnTwoLetter.Why.FIX, it.text, it.short, it.hints, t.enTwoMax, t.enTwoMaxRow, it.options.map { o -> TwoOption(o.word, o.cost, o.limit, o.row, o.freq, o.word in EnTwoLetter.WORDS) }, it.margin)
         }
         val twoResult = ruTwo ?: enTwo
         val two = twoResult?.word?.takeIf { taught?.forbidden(typed, it) != true }
@@ -342,11 +342,13 @@ class Suggester(
         val split: SplitDecision? = if (!splitAllowed) null else when (lang) {
             Lang.RU -> (if (splitName) RuSplit.nameSplit(typed) else RuSplit.decide(typed, dict::spellings, dict::next))?.let {
                 SplitDecision(it.text, it.first, it.second, it.freqFirst, it.freqSecond, it.one, it.why,
-                    it.text != null && (it.one || RuSplit.strong(it.first, it.freqFirst) && RuSplit.strong(it.second, it.freqSecond)), RuSplit.TYPO_FREQ, RuSplit.LESS, it.link, RuSplit.RIVAL_RARE)
+                    it.text != null && (it.one || RuSplit.strong(it.first, it.freqFirst) && RuSplit.strong(it.second, it.freqSecond)), RuSplit.TYPO_FREQ, RuSplit.LESS, it.link, RuSplit.RIVAL_RARE,
+                    it.almost?.let { a -> SplitAlmost(a.a, a.b, a.freqA, a.freqB, a.stop) })
             }
             Lang.EN -> (if (splitName) EnSplit.nameSplit(typed) else EnSplit.decide(typed, dict::spellings, dict::next))?.let {
                 SplitDecision(it.text, it.first, it.second, it.freqFirst, it.freqSecond, it.one, it.why,
-                    it.text != null && (it.one || EnSplit.strong(it.first, it.freqFirst) && EnSplit.strong(it.second, it.freqSecond)), EnSplit.TYPO_FREQ, EnSplit.LESS, it.link, EnSplit.RIVAL_RARE)
+                    it.text != null && (it.one || EnSplit.strong(it.first, it.freqFirst) && EnSplit.strong(it.second, it.freqSecond)), EnSplit.TYPO_FREQ, EnSplit.LESS, it.link, EnSplit.RIVAL_RARE,
+                    it.almost?.let { a -> SplitAlmost(a.a, a.b, a.freqA, a.freqB, a.stop) })
             }
             else -> null
         }
@@ -608,208 +610,536 @@ class Suggester(
             contraction != null -> "сокращение без апострофа: «$contraction»"
             else -> rule
         }
-        // ---- окно отладки: условия простыми словами (сборка 320) — по тем же переменным, что и замена ----
-        val why = ArrayList<Explanation.Check>()
-        fun ok(s: String) { why.add(Explanation.Check(true, s)) }
-        fun no(s: String) { why.add(Explanation.Check(false, s)) }
-        if (blockedWord) no("вы дважды отменили исправление этого слова: клавиатура его не исправляет" +
-            (autoAny?.let { " (было бы «$it» — оставили в подсказках)" } ?: "") + "; снять — удалить строку в «Исправлениях»")
+        // ---- таблица и строки причин (сборка 335) — по тем же переменным, что и замена ----
+        val from = HashMap<Explanation.Option, From>()
+        val options = ArrayList<Explanation.Option>()
+        fun put(w: String, touch: Int, freq: Int, kind: From) {
+            val o = Explanation.Option(matchCase(w, typed), touch, weighted(maxOf(freq, 0)) + learnt(w))
+            if (from.putIfAbsent(o, kind) == null) options.add(o)
+        }
+        /** Частота части деления для столбца: слово «Словаря» — +[USER_BONUS]. */
+        fun partFreq(w: String): Int = if (user.any { it.equals(w, ignoreCase = true) }) (USER_BONUS / FREQ_WEIGHT).toInt()
+            else maxOf(spaceFreq(w).takeIf { it >= 0 } ?: dict.find(w)?.freq ?: 0, 0)
+        /** Частота деления — у более редкой части; отделена одна буква — у второй. */
+        fun textFreq(text: String): Int = text.lowercase().split(' ').let { p -> if (p.size == 2 && p[0].length == 1) partFreq(p[1]) else p.minOf { partFreq(it) } }
         val letterN = typed.count { it.isLetter() }
-        fun notInDict() = ok("слова «$lower» нет в словарях")
-        fun lettersOk() = ok("букв $letterN, нужно от 3")
-        fun undone(w: String) = no("замену на «${matchCase(w, typed)}» вы отменяли: не трогать")
-        fun learnedLine(w: String) {
-            val p = taught?.pair(lower, w.lowercase()) ?: return
-            val b = Learned.bonusFor(p.count)
-            if (!p.forbidden && b > 0) ok("выучено: вы принимали замену ${p.count} ${times(p.count)} (+$b)")
-        }
-        fun twoLine(r: TwoLetter) = r.text
         val digits = typed.count { it.isDigit() }
-        val digitPair = typed.filter { it.isDigit() }.toList().joinToString(", ") { d ->
-            "$d (${if (lang == Lang.EN) EnShortDigit.BELOW[d]?.toString().orEmpty() else ShortDigit.BELOW[d].orEmpty().toList().joinToString("/")})"
+        // «тв» при словарном «ТВ» — не слово словаря.
+        val typedInDict = exact != null && twoResult == null
+        val typedOption = Explanation.Option(typed, typedCost, when { isUser -> USER_BONUS; typedInDict -> weighted(exact!!.freq); else -> 0 })
+        // Только то, что мог бы поставить пробел: дополнений нет.
+        // Все набранные буквы на месте («given back») — касания 0: цена пробела в зоне — не промах по букве.
+        fun spaceTouch(text: String) = if (text.replace(" ", "").equals(typed, ignoreCase = true)) 0 else spaceAny!!.cost
+        // «againn»: слово без последней буквы нашлось и как опечатка, решала она — сходство из неё, как в строках.
+        if (spaceAny != null && !(space == null && ' ' !in spaceAny.text && near.any { it.word.equals(spaceAny.text, ignoreCase = true) })) put(spaceAny.text, spaceTouch(spaceAny.text), textFreq(spaceAny.text), From.SPACE)
+        spaceAny?.other?.let { put(it, spaceTouch(it), textFreq(it), From.OTHER) }
+        wordsAll?.let { put(it.text, it.cost, it.freq, From.WORDS) }
+        split?.text?.let { put(it, 0, textFreq(it), From.SPLIT) }
+        twoResult?.options?.filter { it.cost < TouchKeys.NO }?.forEach { if (it.listed || it === twoResult.options.first()) put(it.word, it.cost, it.freq, From.TWO) }
+        contractions.forEach { put(it.word, typedCost + t.apostrophe, it.freq, From.APOSTROPHE) }
+        caseRaw?.let { w -> put(w, typedCost, exact?.freq ?: 0, From.CASE) }
+        digitAll.forEach { put(it.word, it.cost, it.freq, From.DIGIT) }
+        if (!slang && (letterN > 2 || digits > 0)) for (c in near) if (!typedInDict || c.distance <= typedCost || rare && c.distance <= autoMax || 100 + score(c) >= typedOption.total)
+            put(c.word, c.distance, c.freq, From.NEAR)
+        if (row != null && row.kind != "RIVAL") for (w in row.words) {
+            if (near.any { it.word.equals(w, ignoreCase = true) }) continue
+            val j = lower.indices.firstOrNull { it < w.length && lower[it] != w[it] } ?: continue
+            val own = keys().of(TouchKeys.base(lower[j])) ?: continue
+            val hit = touches?.takeIf { it.size == typed.length }?.get(j)?.hit
+            put(w, Math.round(keys().distance(keys().of(TouchKeys.base(w[j]))!!, hit?.x ?: own.centerX, hit?.y ?: own.centerY)), dict.spellings(w).maxOfOrNull { it.freq } ?: 0, From.ROW)
         }
-        val digitNeed = when {
-            lang == Lang.EN && digits == 1 -> "частое двухбуквенное или част от ${EnShortDigit.MIN_FREQ}"
-            lang == Lang.EN -> "част от ${EnShortDigit.MIN_FREQ}"
-            digits == 2 -> "част от ${ShortDigit.MIN_FREQ_THREE}"
-            else -> "част от ${ShortDigit.MIN_FREQ}, из трёх букв от ${ShortDigit.MIN_FREQ_THREE}"
+        // Замены нет — ещё деление, которое не прошло по частям («до тога»), и похожее слово дальше предела.
+        if (auto == null) {
+            split?.almost?.let { put("${it.a} ${it.b}", 0, textFreq("${it.a} ${it.b}"), From.ALMOST) }
+            if (exact == null && !isUser && !userPrefix && !slang && plain && !blockedWord && typed.all { it.isLetter() })
+                similar(typed, touches, options)?.let { put(it.word, it.distance, it.freq, From.SIMILAR) }
         }
-        val digitRule = if (digits == 2) "две цифры" else "цифра"
-        val rowLetters = "букв $letterN, нужно от ${RuRowFix.MIN_LEN} до ${RuRowFix.MAX_LEN}"
-        fun rowNo(r: RowDecision) {
-            when {
-                r.word != null && rowWord == null -> { ok("соседний ряд: $rowLetters"); undone(r.word) }
-                r.kind == "NONE" -> no("соседний ряд: одной заменой на клавишу ряда выше или ниже слова нет")
-                r.kind == "MANY" -> no("соседний ряд: вариантов несколько (${r.words.joinToString(", ")}) — не трогать")
-                r.kind == "RIVAL" -> no("соседний ряд: есть похожее слово через клавишу своего ряда (${r.words.joinToString(", ")})")
-                r.kind == "RARE" -> no("соседний ряд: «${r.words.firstOrNull()}» редкое: част ${r.freq ?: "—"}, нужно от ${RuRowFix.MIN_FREQ}")
+        val rows = DebugTable.rows(Explanation.Table(options, typedOption, typedInDict), auto)
+        val points = rows.first().rule
+        val rivals = rows.drop(1).filter { it.option.total >= rows.first().option.total }.map { it.option }
+
+        val why = ArrayList<Explanation.Check>()
+        fun ok(name: String, s: String) { why.add(Explanation.Check(true, s, name = name)) }
+        fun note(name: String, s: String) { why.add(Explanation.Check(true, s, rule = true, name = name)) }
+        fun no(name: String, s: String) { why.add(Explanation.Check(false, s, name = name)) }
+        fun q(w: String) = "«${matchCase(w, typed)}»"
+        fun plus(freq: Int) = DebugTable.plus(weighted(maxOf(freq, 0)))
+        /** «частота +4, нужно от +5»; округление скрыло бы разницу — с десятыми. */
+        fun need(freq: Int, min: Int) = DebugTable.need(freq, min).let { (a, b) -> "частота $a, нужно от $b" }
+        /** Слово для короткой причины («почему нет» в экспорте): длинное — с многоточием. */
+        fun cut(w: String) = "«${if (w.length > CELL_WORD) w.take(CELL_WORD - 1) + "…" else w}»"
+        /** «частота +9 против +2, нужно больше на 6». */
+        fun more(a: Int, b: Int, min: Int, whose: String = "") = DebugTable.more(a, b, min).let { (x, y, z) -> "$x против $y$whose, нужно больше на $z" }
+        /** Слово [w] в словаре только с заглавной («Шацк»): его написание; иначе null. */
+        fun name(w: String): String? = if (spaceFreq(w.lowercase()) >= 0) null else dict.find(w)?.word?.takeIf { it != w.lowercase() }
+        /** «частота +4, у «…» +5»: равны после округления — с десятыми; часть — имя — так и сказано. */
+        fun than(text: String, pair: Int, best: String, freq: Int, prefix: String = "частота"): String {
+            val part = text.split(' ').firstNotNullOfOrNull { name(it) }
+            val (a, b) = DebugTable.less(pair, freq)
+            return if (pair < 0 && part != null) "«$part» — имя или сокращение, у «$best» частота ${plus(freq)}" else "$prefix $a, у «$best» $b"
+        }
+        /** Чем часть [w] деления не годится; нужна частота [min]. */
+        fun badPart(w: String, min: Int): String {
+            val f = suggestFreq(w.lowercase())
+            return when {
+                w.length <= 2 -> "«$w» нет в списке коротких слов"
+                f < 0 -> name(w)?.let { "«$it» — имя или сокращение" } ?: "«$w» нет среди обычных слов словаря"
+                else -> "у «$w» " + DebugTable.need(f, min).let { (a, b) -> "$a, нужно от $b" }
             }
         }
-        fun splitWhy() {
-            val s = split ?: return
-            if (exact == null) notInDict()
-            ok(s.why)
-            if (oneWord != null && !s.one) ok(when {
-                hyphen -> "одним словом — те же части через дефис: «${matchCase(oneWord.first, typed)}»"
-                s.link -> "одним словом реже: «${matchCase(oneWord.first, typed)}» част ${oneWord.second}, а части очень частые " +
-                    "(меньшая ${minOf(s.freqA, s.freqB)} − ${s.less}) и идут друг за другом"
-                else -> "одним словом редкое: «${matchCase(oneWord.first, typed)}» част ${oneWord.second} < ${s.rivalRare}, а части очень частые"
-            })
-            ok("по пробелу: «$splitText»")
+        /** То же для столбца: «„тога“ редкое». */
+        fun badCell(w: String): String = when {
+            w.length <= 2 -> "«$w» не в списке"
+            suggestFreq(w.lowercase()) < 0 -> name(w)?.let { "${cut(it)} — имя" } ?: "${cut(w)} не слово"
+            else -> "${cut(w)} редкое"
         }
-        fun splitNo() {
-            val s = split ?: return
-            when {
-                s.text == null -> no(s.why)
-                splitText == null -> undone(s.text)
-                oneWord != null -> no("деление «${s.text}»: похоже на опечатку «${matchCase(oneWord.first, typed)}» (част ${oneWord.second})")
+        /** Одна ошибка: «ь» → «о», лишняя «x», пропущена «и», «ер» → «ре». */
+        fun typo(w: String): String {
+            val b = w.lowercase()
+            val i = lower.indices.firstOrNull { it >= b.length || lower[it] != b[it] } ?: return "пропущена «${b.last()}»"
+            return when {
+                lower.length > b.length -> "лишняя «${lower[i]}»"
+                lower.length < b.length -> "пропущена «${b[i]}»"
+                i + 1 < b.length && lower[i] == b[i + 1] && lower[i + 1] == b[i] -> "«${lower.substring(i, i + 2)}» → «${b.substring(i, i + 2)}»"
+                else -> "«${lower[i]}» → «${b[i]}»"
             }
         }
+        val shortSet = if (lang == Lang.EN) EnSplit.TWO else RuSplit.TWO
+        val strongFreq = if (lang == Lang.EN) EnSplit.STRONG else RuSplit.STRONG
+        val splitThree = if (lang == Lang.EN) EnSplit.FREQ_THREE else RuSplit.FREQ_THREE
+        val splitFreq = if (lang == Lang.EN) EnSplit.FREQ else RuSplit.FREQ
+        val rowMin = if (lang == Lang.EN) EnRowFix.MIN_FREQ else RuRowFix.MIN_FREQ
+        fun splitMin(w: String) = if (w.length == 3) splitThree else splitFreq
+        /** Частоты частей, которым она нужна (короткие — по списку): «частота частей +6, нужно от +8». */
+        fun pairNeed(parts: List<Pair<String, Int>>, min: Int): String =
+            parts.filter { it.first !in shortSet }.minByOrNull { it.second }?.let { DebugTable.need(it.second, min).let { (a, b) -> "частота частей $a, нужно от $b" } } ?: "части короткие"
+
+        // Почему слово таблицы не поставлено: проверка, её строка и коротко — для столбца «почему нет».
+        class Lost(val name: String, val short: String, val cell: String)
+        fun global(): Lost? = when {
+            blockedWord -> Lost("Отмены", "вы дважды отменили замену", "отменено дважды")
+            isUser -> Lost("Словарь", "«$typed» есть в «Словаре»", "набрано ваше слово")
+            userPrefix && twoResult == null && auto == null -> Lost("Словарь", "«$typed» — начало слова из «Словаря»", "начало вашего слова")
+            slang -> Lost("Переписка", "«$typed» — слово переписки", "слово переписки")
+            exact != null && exact.notAWord && auto == null -> Lost("Имя", "«$typed» — имя или название", "набрано имя")
+            !plain && !shortDigit && letterN > 2 && auto == null -> Lost("Заглавные", "все буквы заглавные, это сокращение", "набрано сокращение")
+            else -> null
+        }
+        fun lost(o: Explanation.Option): Lost? {
+            global()?.let { return it }
+            val c = correction
+            // Набранное слово словаря, которое заменили.
+            if (o === typedOption) return when {
+                contraction != null -> Lost("Апостроф", "вместо «$contraction» почти всегда пишут без апострофа", "обычно ${cut(contraction)}")
+                splitWins -> Lost("Два слова", "обычно это «$splitText»", "обычно ${cut(splitText!!)}")
+                knownFix != null -> Lost("Частота", "частота ${q(knownFix.word)} ${more(knownFix.freq, exact!!.freq, MUCH_MORE, " у «$typed»")}", "редкое слово")
+                rareFix != null -> Lost("Редкое слово", "частота ${q(rareFix.word)} ${more(rareFix.freq, exact!!.freq, RARE_MORE, " у «$typed»")}", "редкое слово")
+                else -> null
+            }
+            val word = c?.let { matchCase(it.word, typed) }
+            val kind = from[o]!!
+            val rule = when (kind) {
+                From.SPACE, From.OTHER, From.WORDS -> "Пробел"
+                From.SPLIT, From.ALMOST -> "Два слова"
+                From.TWO -> "Две буквы"
+                From.APOSTROPHE -> "Апостроф"
+                From.CASE -> "Заглавная"
+                From.DIGIT -> "Цифра"
+                From.NEAR, From.ROW, From.SIMILAR -> "Сходство"
+            }
+            fun r(short: String, cell: String, name: String = rule) = Lost(name, short, cell)
+            fun kept(w: String, name: String = rule) = r("все буквы есть в «$w»", "есть ${cut(w)}", name)
+            fun typoWins(w: String) = r("«$w» — опечатка в одну букву: ${typo(w)}", "опечатка в ${cut(w)}")
+            fun apostrophe() = r("не хватает только апострофа: «$contraction»", "это ${cut(contraction!!)}", "Апостроф")
+            fun closer(dp: Int, w: String, best: Int, name: String = rule): Lost {
+                // Числа — те же, что в столбце «сходство»; где они не из него (пробел стоит рядом с буквой) — в dp.
+                fun touch(word: String) = options.firstOrNull { it.word.equals(word, ignoreCase = true) }?.touch
+                val same = o.touch == dp && (touch(w) ?: best) == best
+                return r(if (same) "сходство ${100 - dp}, у «$w» ${100 - best}" else "$dp dp, у «$w» $best dp", "${cut(w)} ближе", name)
+            }
+            fun tooFar(dp: Int, max: Int, row: Boolean = false) = r("${100 - dp}, ${if (row) "через ряд " else ""}нужно от ${100 - max}", "сходство ${100 - dp}, нужно от ${100 - max}")
+            when (kind) {
+                From.SPACE -> {
+                    val s = spaceAny!!
+                    val pair = SpaceFix.pairFreq(s.text, ::spaceFreq)
+                    return when {
+                        spaceBeaten -> r(than(s.text, pair, wordsAll!!.text, wordsAll.freq, "частота частей"), "${cut(wordsAll.text)} чаще")
+                        // Поставлено одно слово — сначала причины, где побеждает оно.
+                        spaceKept != null && (auto == null || auto != word) -> kept(spaceKept)
+                        wordOverSpace && c!!.freq - spaceFoundFreq >= wordMore -> r(than(s.text, pair, word!!, c.freq), "${cut(word)} чаще")
+                        wordOverSpace || spaceYields && zoneWeak -> r(badPart(spaceWeakPart!!, zoneUse), badCell(spaceWeakPart))
+                        spaceYields && zoneTypo -> typoWins(word!!)
+                        spaceYields && zoneRow != null -> typoWins(matchCase(zoneRow, typed))
+                        spaceKept != null -> kept(spaceKept)
+                        contraction != null -> apostrophe()
+                        c != null && s.cost >= c.distance -> closer(s.cost, word!!, c.distance)
+                        else -> null
+                    }
+                }
+                From.OTHER -> {
+                    val s = spaceAny!!
+                    val a = SpaceFix.pairFreq(o.word, ::spaceFreq); val b = SpaceFix.pairFreq(s.text, ::spaceFreq)
+                    return when {
+                        s.kind == SpaceFix.Kind.KEEP && a <= b -> kept(s.text)
+                        a < b -> DebugTable.less(a, b).let { (p, n) -> r("частота частей $p, у «${s.text}» $n", "${cut(s.text)} чаще") }
+                        s.kind == SpaceFix.Kind.KEEP -> kept(s.text)
+                        else -> r("части вместе реже, чем у «${s.text}»", "${cut(s.text)} чаще")
+                    }
+                }
+                From.WORDS -> {
+                    val w = wordsAll!!
+                    val parts = listOf(w.first to w.freqFirst, w.second to w.freqSecond)
+                    if (wordsRaw == null) {
+                        val s = spaceRaw!!
+                        return when {
+                            !w.strong -> r("${pairNeed(parts, strongFreq)}, первым проверяется «${s.text}»", "части редкие")
+                            w.freq <= spaceAnyFreq -> r(than(w.text, w.freq, s.text, minOf(spaceAnyFreq, textFreq(s.text)), "частота частей"), "${cut(s.text)} чаще")
+                            c != null -> closer(w.cost, word!!, c.distance)
+                            else -> null
+                        }
+                    }
+                    return when {
+                        wordsKept != null && (auto == null || auto != word) -> kept(wordsKept)
+                        wordsYields && zoneTypo -> typoWins(word!!)
+                        wordsYields && zoneRow != null -> typoWins(matchCase(zoneRow, typed))
+                        wordsKept != null -> kept(wordsKept)
+                        !w.strong && !w.usable -> r(badPart(w.rare!!, w.useFreq), badCell(w.rare))
+                        keptSplit != null -> kept(keptSplit)
+                        !w.strong && splitWins && !splitRival -> kept(split!!.text!!)
+                        !w.strong -> r(pairNeed(parts, strongFreq), "части редкие")
+                        contraction != null -> apostrophe()
+                        c != null && w.cost == c.distance -> r("сходство как у «$word», но оно не реже: ${plus(c.freq)} против ${plus(w.freq)}", "${cut(word!!)} не реже")
+                        c != null -> closer(w.cost, word!!, c.distance)
+                        else -> null
+                    }
+                }
+                From.SPLIT -> {
+                    val s = split!!
+                    val low = minOf(s.freqA.takeIf { s.a !in shortSet } ?: Int.MAX_VALUE, s.freqB.takeIf { s.b !in shortSet } ?: Int.MAX_VALUE)
+                    return when {
+                        space != null -> r("раньше подошло «${space.text}»: «${space.letter}» рядом с пробелом", "есть ${cut(space.text)}")
+                        contraction != null -> apostrophe()
+                        splitRival && weakWords != null -> r("части реже, чем у «${weakWords.text}»: ${plus(low)} против ${plus(weakWords.freq)}", "${cut(weakWords.text)} чаще")
+                        oneWord == null -> null
+                        !s.strong -> r(pairNeed(listOf(s.a to s.freqA, s.b to s.freqB), strongFreq), "части редкие")
+                        oneWord.second >= minOf(s.freqA, s.freqB) - s.less -> r("частота частей ${more(minOf(s.freqA, s.freqB), oneWord.second, s.less)}, чем у ${q(oneWord.first)}", "есть ${cut(matchCase(oneWord.first, typed))}")
+                        else -> r("${q(oneWord.first)} — частое слово: ${plus(oneWord.second)}, делим, если реже ${plus(s.rivalRare)}", "есть ${cut(matchCase(oneWord.first, typed))}")
+                    }
+                }
+                From.ALMOST -> {
+                    val a = split!!.almost!!
+                    if (a.stop != null) return r("«${a.stop}» — часть сложного слова", "${cut(a.stop)} не отделяем")
+                    val bad = listOf(a.a to a.freqA, a.b to a.freqB).firstOrNull { (w, f) -> if (w.length == 2) w !in shortSet else f < splitMin(w) } ?: return null
+                    return r(badPart(bad.first, splitMin(bad.first)), badCell(bad.first))
+                }
+                From.TWO -> {
+                    val all = twoResult!!.options
+                    val me = all.first { matchCase(it.word, typed) == o.word }
+                    val best = all.firstOrNull { it.cost <= it.limit }
+                    fun beside(b: TwoOption, gap: Int) = r("рядом ${q(b.word)}: сходство ${100 - b.cost}, разница $gap, нужно от ${twoResult.margin}", "рядом ${q(b.word)}")
+                    return when {
+                        me.cost > me.limit -> tooFar(me.cost, me.limit, me.row)
+                        !me.listed -> r("нет в списке частых слов из двух букв", "не в списке слов")
+                        best === me -> all.firstOrNull { it !== me && it.cost <= it.limit }?.let { beside(it, it.cost - me.cost) }
+                        me.cost - best!!.cost < twoResult.margin -> beside(best, me.cost - best.cost)
+                        else -> closer(me.cost, matchCase(best.word, typed), best.cost)
+                    }
+                }
+                From.APOSTROPHE -> {
+                    val first = contractions.first()
+                    return if (matchCase(first.word, typed) != o.word) r("${q(first.word)} чаще", "${cut(matchCase(first.word, typed))} чаще")
+                        else r("«$typed» — тоже слово, апостроф только в подсказках", "набранное — слово")
+                }
+                From.CASE -> return if (enFix == null) null else r("палец у края: «$enFix» важнее заглавной буквы", "палец ближе к ${cut(enFix)}")
+                From.DIGIT -> {
+                    val best = digitFix ?: return null
+                    val d = digitAll.first { matchCase(it.word, typed) == o.word }
+                    return when {
+                        exact != null -> r("«$typed» есть в словаре", "набранное — слово")
+                        d.cost - best.distance > ShortDigit.TIE_DP -> r("сходство ${100 - d.cost}, у ${q(best.word)} ${100 - best.distance}, разница больше ${ShortDigit.TIE_DP}", "${cut(matchCase(best.word, typed))} ближе")
+                        else -> r("сходство почти поровну, ${100 - d.cost} и ${100 - best.distance}, но ${q(best.word)} чаще", "${cut(matchCase(best.word, typed))} чаще")
+                    }
+                }
+                From.ROW, From.NEAR, From.SIMILAR -> {
+                    val n = near.firstOrNull { matchCase(it.word, typed) == o.word } ?: return when {
+                        o.touch > autoMax -> tooFar(o.touch, autoMax)
+                        // Похожее слово в пределе, но поиск его не видит: буквы берутся только с клавиш рядом с касанием.
+                        o.touch >= t.reachDp -> r("буква в ${o.touch} dp, а буквы берутся не дальше ${Math.round(t.reachDp)}", "${o.touch} dp, буква до ${Math.round(t.reachDp)}")
+                        else -> r("есть $NEAR_LIMIT слов ближе", "есть $NEAR_LIMIT слов ближе")
+                    }
+                    val total = r("${100 + score(n)}, нужно от ${100 + scoreMin}", "итог ${100 + score(n)}, нужно от ${100 + scoreMin}", "Итог")
+                    fun weakBy(best: WordDict.Correction): Lost {
+                        val s = when {
+                            n.freq <= RARE_FREQ -> "частота ${plus(n.freq)}"
+                            lang == Lang.EN && EnglishRules.proper(n.word, typed) -> "имя с заглавной"
+                            lang == Lang.EN && EnglishRules.possessive(n.word) -> "форма с «'s»"
+                            else -> "редкая форма слова"
+                        }
+                        return r("$s, ${q(best.word)} важнее", when {
+                            n.freq <= RARE_FREQ -> "редкое слово"
+                            lang == Lang.EN && EnglishRules.proper(n.word, typed) -> "имя"
+                            else -> "редкая форма"
+                        }, "Редкое слово")
+                    }
+                    fun chosen(best: WordDict.Correction?): Lost? = when {
+                        best == null || best.word == n.word -> null
+                        weak(n, typed) && !weak(best, typed) && score(n) >= score(best) -> weakBy(best)
+                        score(n) == score(best) -> if (best.freq > n.freq) DebugTable.less(n.freq, best.freq).let { (a, b) -> r("поровну с ${q(best.word)}, но то чаще: $b против $a", "${cut(matchCase(best.word, typed))} чаще", "Итог") }
+                            else r("поровну с ${q(best.word)}, берём первое по словарю", "итог поровну", "Итог")
+                        score(n) < score(best) -> r("${100 + score(n)}, у ${q(best.word)} ${100 + score(best)}", "меньше итог", "Итог")
+                        else -> null
+                    }
+                    if (exact != null) {
+                        val asRare = rare && knownFix == null
+                        val min = if (asRare) RARE_MORE else MUCH_MORE
+                        return when {
+                            digits > 0 -> r("«$typed» есть в словаре", "набранное — слово", "Словарь")
+                            asRare && n.distance > autoMax -> tooFar(n.distance, autoMax)
+                            !asRare && n.distance > typedCost -> r("сходство ${100 - n.distance}, у «$typed» ${100 - typedCost}", "набранное ближе")
+                            n.freq - exact.freq < min -> r("частота ${more(n.freq, exact.freq, min)}", "мало чаще набранного", "Частота")
+                            asRare && score(n) < scoreMin -> total
+                            else -> chosen(if (asRare) rareBest else knownFix) ?: if (contraction != null) apostrophe() else null
+                        }
+                    }
+                    if (n.distance > autoMax) return tooFar(n.distance, autoMax)
+                    if (score(n) < scoreMin) return total
+                    chosen(unknownBest)?.let { return it }
+                    return when {
+                        hyphen && splitWins && oneWord!!.first.equals(n.word, ignoreCase = true) -> r("те же слова через дефис, ставим пробел", "нужен пробел", "Два слова")
+                        splitWins && !(splitRival && weakWords != null) -> kept(splitText!!, "Два слова")
+                        contraction != null -> apostrophe()
+                        spaceOld != null -> closer(n.distance, spaceOld.text, spaceOld.cost, "Пробел")
+                        zoneTwo -> r("в слове две ошибки, а «${wordsFound!!.letter}» нажата рядом с пробелом", "две ошибки", "Пробел")
+                        spaceWords != null && spaceWords.cost < n.distance -> closer(n.distance, spaceWords.text, spaceWords.cost, "Пробел")
+                        spaceWords != null -> r("сходство как у «${spaceWords.text}», но то чаще: ${plus(spaceWords.freq)} против ${plus(n.freq)}", "${cut(spaceWords.text)} чаще", "Пробел")
+                        else -> null
+                    }
+                }
+            }
+        }
+        /** Строка о слове [o] — почему его не поставили. */
+        fun line(o: Explanation.Option) { val l = lost(o); val s = "«${o.word}»: ${l?.short ?: UNEXPLAINED}"; if (auto == null) no(l?.name ?: "Итог", s) else note(l?.name ?: "Итог", s) }
+
+        /** Строки «Сходство» и «Итог» слова: зелёная или красная — каждая по своему порогу. */
+        fun limits(c: WordDict.Correction, without: String = "") {
+            why.add(Explanation.Check(c.distance <= autoMax, "${q(c.word)}: ${100 - c.distance}, нужно от ${100 - autoMax}", name = "Сходство"))
+            why.add(Explanation.Check(score(c) >= scoreMin, "${q(c.word)}: ${100 + score(c)}$without, нужно от ${100 + scoreMin}", name = "Итог"))
+        }
+        fun below(d: Char) = (if (lang == Lang.EN) EnShortDigit.BELOW[d]?.toString() else ShortDigit.BELOW[d]).orEmpty().toList().joinToString(" и ") { "«$it»" }
+        val digitText = lower.filter { it.isDigit() }.toList().joinToString(", ") { "под $it ${below(it)}" }
+        /** «„6“ → „н“, 3 dp» — каждая цифра, которую заменило слово [w]. */
+        fun digitLines(w: String) = Edits.aligned(lower, w.lowercase(), model).forEachIndexed { i, to ->
+            if (lower.getOrNull(i)?.isDigit() == true) ok("Цифра", if (to == null) "«${lower[i]}» лишняя" else
+                "«${lower[i]}» → «$to»" + (model.lists[i].firstOrNull { it.key == to }?.let { ", ${it.dp} dp" } ?: ""))
+        }
+        /** Чего не хватило слову под цифрой: частоты; или оно — сокращение, имя. */
+        fun digitMin(w: String) = if (lang == Lang.EN) EnShortDigit.MIN_FREQ else if (w.length <= 2) ShortDigit.MIN_FREQ else ShortDigit.MIN_FREQ_THREE
+
         if (auto != null) {
+            val without = if (points > 0) " без правила" else ""
+            val skip = HashSet<Explanation.Option>()
+            fun spaceLine(letter: Char, dp: Int, max: Int, end: Boolean = false) =
+                ok("Пробел", "«$letter» ${if (end) "лишняя, рядом пробел" else "вместо пробела"}: $dp dp, можно до $max")
+            fun wordsLines(w: SpaceWords.Fix) {
+                spaceLine(w.letter, w.space, w.maxDp)
+                for (s in w.subs) ok("Буква", "«${s.from}» → «${s.to}»: ${s.dp} dp, " + if (s.dp > w.subDp) "соседняя клавиша" else "между клавишами")
+                val parts = listOf(w.first to w.freqFirst, w.second to w.freqSecond).filter { it.first !in shortSet }
+                for ((p, _) in listOf(w.first to 0, w.second to 0)) if (p in shortSet) ok("Два слова", "«$p» есть в списке коротких слов")
+                val min = if (w.strong) w.strongFreq else w.useFreq
+                parts.minByOrNull { it.second }?.let { low -> ok("Два слова", "${parts.joinToString(" и ") { "«${it.first}»" }}: " + DebugTable.need(low.second, min).let { (a, b) -> "частота ${if (parts.size > 1) "от " else ""}$a, нужно от $b" }) }
+            }
             when {
-                splitWins && !(splitRival && weakWords != null) -> splitWhy()
-                enFix != null -> {
-                    if (exact != null) ok("«${exact.word}» в словаре только заглавными, а набрано строчными") else notInDict()
-                    twoResult?.let { ok(twoLine(it)) }
+                splitWins && !(splitRival && weakWords != null) -> {
+                    val s = split!!
+                    when {
+                        exact != null -> { ok("Два слова", "в списке: «$typed» — обычно «$splitText»"); skip.add(typedOption) }
+                        s.one -> ok("Два слова", "«${s.a}» + «${s.b}» есть в списке коротких слов")
+                        else -> {
+                            for (p in listOf(s.a, s.b)) if (p in shortSet) ok("Два слова", "«$p» есть в списке коротких слов")
+                            val parts = listOf(s.a to s.freqA, s.b to s.freqB).filter { it.first !in shortSet }
+                            val strong = oneWord != null && !hyphen
+                            // Пороги частей разные (три буквы и длиннее): видна часть, у которой запас меньше.
+                            parts.minByOrNull { it.second - if (strong) 0 else splitMin(it.first) }?.let { low ->
+                                val (a, b) = DebugTable.need(if (strong) parts.minOf { it.second } else low.second, if (strong) strongFreq else splitMin(low.first))
+                                if (parts.size > 1 && !strong && splitMin(parts[0].first) != splitMin(parts[1].first))
+                                    for ((p, f) in parts) ok("Два слова", "«$p»: ${need(f, splitMin(p))}")
+                                else ok("Два слова", "${parts.joinToString(" и ") { "«${it.first}»" }}: частота ${if (parts.size > 1) "от " else ""}$a, нужно от $b")
+                            }
+                            if (hyphen) note("Два слова", "${q(oneWord!!.first)}: те же слова через дефис, ставим пробел")
+                        }
+                    }
                 }
-                caseFix != null -> {
-                    ok("«$caseFix» в словаре пишется с заглавной")
-                    ok("строчное «$lower» редкое: до ${EnglishRules.CASE_LOW_MAX}, разница от ${EnglishRules.CASE_MORE}")
+                enFix != null || two != null && correction == null && space == null && caseFix == null && contraction == null -> {
+                    val best = twoResult!!.options.first { it.word == twoResult.word }
+                    ok("Две буквы", "${q(best.word)}: сходство ${100 - best.cost}, ${if (best.row) "через ряд " else ""}нужно от ${100 - best.limit}")
                 }
-                contraction != null -> { notInDict(); ok("есть «$contraction»: не хватает апострофа") }
-                weakWords != null -> {
-                    notInDict()
-                    weakWords.lines().forEach { ok(it) }
-                    ok("«${weakWords.text}», касания ${weakWords.cost} dp: ${wordsVerdict(weakWords)}")
-                }
-                spaceWords != null -> {
-                    notInDict()
-                    spaceWords.lines().forEach { ok(it) }
-                    ok("«${spaceWords.text}», касания ${spaceWords.cost} dp: ${wordsVerdict(spaceWords)}")
-                }
+                caseFix != null -> ok("Заглавная", "«$caseFix» в словаре с заглавной")
+                contraction != null -> ok("Апостроф", "есть «$contraction»: не хватает апострофа")
+                weakWords != null -> wordsLines(weakWords)
+                spaceWords != null && spaceOld == null -> wordsLines(spaceWords)
                 space != null -> {
-                    notInDict()
-                    ok("буква вместо пробела: касание ${space.cost} dp от пробела, можно до ${t.spaceMax}")
-                    ok("обе части есть в словаре: «${space.text}»")
-                    correction?.let { ok("одним словом дороже: «${matchCase(it.word, typed)}» ${it.distance} dp") }
+                    val parts = space.text.lowercase().split(' ')
+                    if (space.kind == SpaceFix.Kind.KEEP) ok("Пробел", "рядом с «${space.letter}»: ${space.cost} dp, можно до ${t.spaceMax}")
+                    else spaceLine(space.letter, space.cost, t.spaceMax, end = space.kind == SpaceFix.Kind.TRAILING)
+                    ok("Два слова", parts.joinToString(" и ") { "«$it»" } + " есть в словаре")
                 }
                 correction != null && shortDigit -> {
-                    notInDict()
-                    ok(if (digits == 2) "две цифры в коротком слове: меняются только цифры" else "цифра в коротком слове: меняется только она")
-                    ok("$digitRule: под $digitPair — «${matchCase(correction.word, typed)}», част ${correction.freq}, нужно $digitNeed")
-                    if (digitOptions.size > 1) ok("$digitRule: из ${digitOptions.size} слов — ближе по касанию (${correction.distance} dp)")
-                    learnedLine(correction.word)
+                    digitLines(correction.word)
+                    if (lang == Lang.EN && correction.word.length == 2) ok("Частота", "${q(correction.word)} есть в списке коротких слов")
+                    else ok("Частота", "${q(correction.word)}: " + DebugTable.need(correction.freq, digitMin(correction.word)).let { (a, b) -> "$a, нужно от $b" })
                 }
-                correction != null && exact == null -> {
-                    notInDict(); lettersOk()
-                    ok("касания: ${correction.distance} dp, можно до $autoMax")
-                    ok("итог ${score(correction)}, нужно от $scoreMin")
-                    learnedLine(correction.word)
-                    val top = allowedNear.filter { it.distance <= autoMax }.maxWithOrNull(better)
-                    if (top != null && unknownBest != null && top.word != unknownBest.word && correction.word == unknownBest.word)
-                        ok("редкое «${matchCase(top.word, typed)}» уступило частому: по касаниям почти так же")
-                    if (lastNeighbour(typed, correction.word, model)) ok("последняя буква — соседняя клавиша: −${t.lastNeighbour} dp")
-                    wordsRaw?.let { no("деление «${it.text}», касания ${it.cost} dp: ${wordsVerdict(it)}") }
+                correction != null && knownFix != null -> {
+                    ok("Частота", "${q(correction.word)} ${more(correction.freq, exact!!.freq, MUCH_MORE, " у «$typed»")}")
+                    ok("Сходство", "${q(correction.word)}: ${100 - correction.distance}, у «$typed» ${100 - typedCost}")
                 }
-                correction != null && exact != null && knownFix != null -> {
-                    if (plain) lettersOk()
-                    ok("«$lower» есть в словаре, част ${exact.freq}")
-                    ok("«${matchCase(correction.word, typed)}» не дальше по касаниям: ${correction.distance} dp, у набранного $typedCost")
-                    ok("«${matchCase(correction.word, typed)}» намного чаще: +${correction.freq - exact.freq}, нужно от $MUCH_MORE")
-                    learnedLine(correction.word)
+                correction != null -> {
+                    digitLines(correction.word)
+                    limits(correction, without)
+                    if (exact != null) { note("Редкое слово", lost(typedOption)!!.short); skip.add(typedOption) }
                 }
-                correction != null && exact != null -> {
-                    lettersOk()
-                    ok("«$lower» есть в словаре, но редкое: част ${exact.freq}, редкие до $RARE_FREQ")
-                    ok("касания: ${correction.distance} dp, можно до $autoMax")
-                    ok("«${matchCase(correction.word, typed)}» чаще на +${correction.freq - exact.freq}, нужно от $RARE_MORE")
-                    ok("итог ${score(correction)}, нужно от $scoreMin")
-                    learnedLine(correction.word)
-                }
-                two != null && twoResult != null -> {
-                    if (exact != null) ok("«${exact.word}» в словаре только заглавными, а набрано строчными") else notInDict()
-                    ok(twoLine(twoResult))
-                }
-                rowWord != null && row != null -> {
-                    notInDict()
-                    ok("обычная замена не подошла: похожее слово далеко или итог мал")
-                    ok("соседний ряд: $rowLetters")
-                    ok("соседний ряд: одна буква — клавиша ряда выше или ниже, «$lower» → «$rowWord»")
-                    ok("соседний ряд: вариант один, похожих слов в своём ряду нет")
-                    ok("соседний ряд: част ${row.freq}, нужно от ${RuRowFix.MIN_FREQ}")
+                rowWord != null && row != null -> note("Соседний ряд", "${typo(rowWord)}, слово одно, ${need(row.freq ?: 0, rowMin)}")
+            }
+            for (o in rivals) if (o !in skip) line(o)
+            if (correction != null && autoAny == matchCase(correction.word, typed) && !shortDigit) {
+                val c = correction
+                if (lastNeighbour(typed, c.word, model)) note("Поправка", "последняя буква ${typo(c.word)} на соседней клавише: сходство больше на ${t.lastNeighbour}")
+                val e = Edits.describe(typed, c.word, model)
+                e.steps.firstOrNull { it.contains(FAR_MARK) }?.let { s ->
+                    note("Поправка", "лишняя «${s[1]}» далеко от соседних букв: сходство меньше на ${t.farExtra - t.edit}")
                 }
             }
-        } else when {
-            isUser -> no("«$lower» есть в «Словаре»: не трогать")
-            userPrefix && twoResult == null -> no("«$lower» — начало слова из «Словаря»: не трогать")
-            slang -> no("«$lower» — слово переписки: не трогать")
-            exact != null && exact.notAWord -> no("«$lower» — имя или название: не исправляется")
-            caseRaw != null && caseFix == null -> { ok("«$caseRaw» в словаре пишется с заглавной"); undone(caseRaw) }
-            contractionRaw != null && contraction == null -> { notInDict(); undone(contractionRaw) }
-            shortDigit -> when {
-                exact != null -> no("«$lower» есть в словаре: это не опечатка")
+            taught?.pair(typed, auto)?.let { p ->
+                val b = taught.bonus(typed, auto)
+                if (b > 0) note("Исправления", "вы принимали эту замену ${p.count} ${times(p.count)}: +$b к частоте")
+                if (p.undos > 0) note("Отмены", "вы отменили эту замену ${p.undos} ${times(p.undos)}: после ${Learned.rules(lang).undosToForbid} отмен слово не меняется")
+            }
+        } else {
+            val limited = LinkedHashSet<String>()
+            when {
+                blockedWord -> {
+                    no("Отмены", "вы дважды отменили замену: не менять")
+                    no("Отмены", "вернуть: удалить строку в «Исправлениях»")
+                }
+                isUser -> {
+                    if (userWords().any { it.equals(typed, ignoreCase = true) }) note("Словарь", "слово из «Словаря»: +$USER_BONUS к частоте")
+                    else note("Словарь", "вы не раз оставили «$typed» без исправления: +$USER_BONUS к частоте")
+                    no("Словарь", "«$typed» есть в «Словаре»: не менять")
+                }
+                userPrefix && twoResult == null -> no("Словарь", "«$typed» — начало слова «${user.first { it.startsWith(typed, ignoreCase = true) }}» из «Словаря»: не менять")
+                slang -> no("Переписка", "«$typed» — слово переписки: не менять")
+                exact != null && exact.notAWord -> no("Имя", "«${exact.word}» — имя или название: не менять")
+                typedInDict -> {
+                    val b = if (rare && plain && searched) rareBest ?: near.maxWithOrNull(better) else null
+                    if (b == null) no("Словарь", "«$typed» есть в словаре: это не опечатка")
+                    else {
+                        limits(b); limited.add(b.word)
+                        why.add(Explanation.Check(b.freq - exact!!.freq >= RARE_MORE, "частота ${q(b.word)} ${more(b.freq, exact.freq, RARE_MORE, " у «$typed»")}", name = "Редкое слово"))
+                    }
+                }
+                shortDigit -> {
+                    no("Цифра", "$digitText: слова нет")
+                    val almost = if (lang == Lang.EN) EnShortDigit.almost(typed, dict::spellings) else ShortDigit.almost(typed, dict::spellings)
+                    for (e in almost) {
+                        val w = e.word.lowercase()
+                        no("Цифра", when {
+                            lang == Lang.EN && w.length == 2 -> "«${e.word}»: нет в списке коротких слов"
+                            e.notAWord || e.word != w -> "«${e.word}»: имя или сокращение"
+                            e.freq < digitMin(w) -> "«$w»: ${need(e.freq, digitMin(w))}"
+                            else -> "«$w»: это сокращение"
+                        })
+                    }
+                }
+                twoResult != null -> {
+                    // Клавиша не рядом с касанием — не вариант.
+                    val all = twoResult.options.filter { it.cost < TouchKeys.NO }
+                    val inside = all.filter { it.cost <= it.limit }
+                    /** Каждое невыполненное условие слова — своей строкой. */
+                    fun twoLines(b: TwoOption) {
+                        if (b.cost > b.limit) no("Две буквы", "${q(b.word)}: сходство ${100 - b.cost}, ${if (b.row) "через ряд " else ""}нужно от ${100 - b.limit}")
+                        if (!b.listed) no("Две буквы", "${q(b.word)}: нет в списке частых слов из двух букв")
+                    }
+                    // Лучшее по итогу слово таблицы — всегда с причиной.
+                    val top = rows.getOrNull(1)?.let { r -> all.firstOrNull { matchCase(it.word, typed) == r.option.word } }
+                    when {
+                        all.isEmpty() -> no("Две буквы", "на соседних клавишах слов из двух букв нет")
+                        inside.isEmpty() -> listOfNotNull(top, all.firstOrNull { it.listed } ?: all.first()).distinct().forEach { twoLines(it) }
+                        inside.size > 1 && inside[1].cost - inside[0].cost < twoResult.margin ->
+                            no("Две буквы", "сходство ${q(inside[0].word)} ${100 - inside[0].cost} и ${q(inside[1].word)} ${100 - inside[1].cost}: разница ${inside[1].cost - inside[0].cost}, нужно от ${twoResult.margin}")
+                        else -> no("Две буквы", "${q(inside[0].word)}: нет в списке частых слов из двух букв")
+                    }
+                    if (top != null && why.none { it.text.contains(q(top.word)) }) line(rows[1].option)
+                }
+                !plain -> {
+                    if (letterN > 1 && typed.filter { it.isLetter() }.all { it.isUpperCase() }) no("Заглавные", "все буквы заглавные: это сокращение")
+                    else no("Длина", "букв $letterN: слова короче 3 букв не меняются")
+                }
                 else -> {
-                    notInDict()
-                    ok(if (digits == 2) "две цифры в коротком слове: меняются только цифры" else "цифра в коротком слове: меняется только она")
-                    if (digitAll.isNotEmpty()) undone(ShortDigit.best(digitAll)!!.word)
-                    else no("$digitRule: под $digitPair нет слова, нужно $digitNeed")
-                }
-            }
-            !searched -> no("букв $letterN: исправления не ищутся")
-            twoResult != null -> {
-                if (exact != null) ok("«${exact.word}» в словаре только заглавными, а набрано строчными") else notInDict()
-                if (twoResult.word != null) undone(twoResult.word) else no(twoLine(twoResult))
-            }
-            exact == null -> {
-                notInDict()
-                if (!plain) no(if (letterN < 3) "букв $letterN, нужно от 3" else "все буквы заглавные: это сокращение")
-                else {
-                    lettersOk()
-                    val inReach = near.filter { it.distance <= autoMax }
-                    val raw = pick(inReach, better, typed, t.edit)?.takeIf { score(it) >= scoreMin }
-                    val best = unknownBest ?: near.minByOrNull { it.distance }
-                    when {
-                        raw != null && taught?.forbidden(typed, raw.word) == true && unknownFix == null -> undone(raw.word)
-                        best == null -> no("похожих слов нет: ничего ближе ${t.nearDp} dp")
-                        best.distance > autoMax -> no("ближайшее слово далеко: ${best.distance} dp, можно до $autoMax")
-                        else -> { ok("касания: ${best.distance} dp, можно до $autoMax"); no("итог ${score(best)}, нужно от $scoreMin") }
+                    // Деления: почему ни одно не поставлено.
+                    for (k in listOf(From.SPLIT, From.ALMOST, From.SPACE, From.WORDS)) for (o in options) if (from[o] == k) line(o)
+                    if (spaceAny == null && wordsAll == null) typed.indices.firstOrNull { i -> model.zone.getOrNull(i) == SpaceZone.Where.UPPER && i in 2..typed.length - 3 &&
+                            spaceUsable(typed.substring(0, i)) && spaceUsable(typed.substring(i + 1)) }?.let { i ->
+                        no("Пробел", "«${typed.substring(0, i)} ${typed.substring(i + 1)}»: «${lower[i]}» нажата в верхней половине, это буква")
                     }
-                    if (spaceRaw != null && spaceFound == null) undone(spaceRaw.text)
-                    wordsRaw?.let { no("деление «${it.text}», касания ${it.cost} dp: ${wordsVerdict(it)}") }
-                    row?.let { rowNo(it) }
-                    splitNo()
-                }
-            }
-            else -> {
-                if (plain) lettersOk()
-                val knownRaw = near.filter { it.distance <= typedCost && it.freq - exact.freq >= MUCH_MORE }.maxWithOrNull(better)
-                if (rare && knownRaw == null) {
-                    ok("«$lower» есть в словаре, но редкое: част ${exact.freq}, редкие до $RARE_FREQ")
-                    val inReach = near.filter { it.distance <= autoMax }
-                    val raw = pick(inReach.filter { it.freq - exact.freq >= RARE_MORE }, better, typed, t.edit)?.takeIf { score(it) >= scoreMin }
-                    val b = rareBest ?: inReach.filter { taught?.forbidden(typed, it.word) != true }.maxWithOrNull(better)
-                    val nb = near.minByOrNull { it.distance }
-                    when {
-                        raw != null && taught?.forbidden(typed, raw.word) == true -> undone(raw.word)
-                        b == null && nb == null -> no("похожих слов нет: ничего ближе ${t.nearDp} dp")
-                        b == null -> no("ближайшее слово далеко: ${nb!!.distance} dp, можно до $autoMax")
-                        b.freq - exact.freq < RARE_MORE -> {
-                            ok("касания: ${b.distance} dp, можно до $autoMax")
-                            no("«${matchCase(b.word, typed)}» чаще только на +${b.freq - exact.freq}, нужно от $RARE_MORE")
-                        }
-                        else -> {
-                            ok("касания: ${b.distance} dp, можно до $autoMax")
-                            ok("«${matchCase(b.word, typed)}» чаще на +${b.freq - exact.freq}, нужно от $RARE_MORE")
-                            no("итог ${score(b)}, нужно от $scoreMin")
+                    val top = near.maxWithOrNull(better)
+                    if (top == null) {
+                        if (digits > 0) no("Цифра", "$digitText: слова нет")
+                        no("Сходство", "слов со сходством от ${100 - t.nearDp} нет")
+                    }
+                    for (c in listOfNotNull(top, unknownBest).distinctBy { it.word }) { limits(c); limited.add(c.word) }
+                    // Оба порога пройдены, но слово редкое и уступило.
+                    if (top != null && unknownBest != null && top.word != unknownBest.word && top.distance <= autoMax && score(top) >= scoreMin)
+                        options.firstOrNull { it.word == matchCase(top.word, typed) }?.let { line(it) }
+                    // Соседний ряд — только если слово там было («через ряд слов нет» к слову не относится).
+                    row?.let { r ->
+                        when (r.kind) {
+                            "MANY" -> no("Соседний ряд", (if (r.words.size == 2) "подходят два слова, " else "подходят несколько слов: ") + r.words.joinToString(if (r.words.size == 2) " и " else ", ") { q(it) })
+                            "RIVAL" -> no("Соседний ряд", "рядом в том же ряду есть ${r.words.joinToString(", ") { q(it) }}")
+                            "RARE" -> no("Соседний ряд", "${q(r.words.first())}: " + if (r.freq == null) "имя или сокращение" else need(r.freq, rowMin))
                         }
                     }
-                } else if (knownRaw != null && knownFix == null) {
-                    ok("«$lower» есть в словаре, част ${exact.freq}"); undone(knownRaw.word)
-                } else no("«$lower» есть в словаре: это не опечатка")
+                }
+            }
+            for (o in rivals) if (limited.none { matchCase(it, typed) == o.word } && why.none { it.text.startsWith("«${o.word}»") }) line(o)
+        }
+        // Порядок строк: зелёные, жёлтые, красные.
+        why.sortBy { if (!it.ok) 2 else if (it.rule) 1 else 0 }
+        // «Почему нет» для экспорта; отброшенные правилами варианты и похожее слово видны, даже если итог низкий.
+        val far = options.firstOrNull { from[it] == From.SIMILAR }
+        val pinned = options.filter { from[it] in REJECTED && it.word != auto }.sortedByDescending { it.total }.take(if (far == null) 3 else 2) + listOfNotNull(far)
+        val table = Explanation.Table(options.map { o -> o.copy(why = if (o.word == auto) DebugTable.PUT else lost(o)?.cell ?: UNEXPLAINED, pinned = o in pinned) },
+            typedOption.copy(why = if (auto == null) DebugTable.TYPED else lost(typedOption)?.cell), typedInDict)
+        // Замены нет, а итог видимого слова прошёл порог: под таблицей всегда сказано, что его остановило.
+        if (auto == null && !typedInDict && global() == null) for (r in DebugTable.rows(table, null).drop(1))
+            if (r.option.total >= 100 + scoreMin && why.none { it.text.contains("«${r.option.word}»") }) options.firstOrNull { it.word == r.option.word }?.let { line(it) }
+        val explanation = Explanation(typed, letters(typed, touches, model), candidates, exact?.freq, Explanation.Decision(auto, checks, finalRule, why), result, tuning = t.name, table = table)
+        return result to explanation
+    }
+
+    /**
+     * Только для отладки: похожее на [typed] слово, до которого обычный поиск не доходит, — одна буква на далёкой
+     * клавише («кажтый» → «каждый»). Расстояние — от касания до нужной клавиши. Слова из [known] не повторяются;
+     * редкие, имена и дальше [SIMILAR_DP] — не берутся. null — такого слова нет.
+     */
+    private fun similar(typed: String, touches: List<Touch?>?, known: List<Explanation.Option>): WordDict.Correction? {
+        val lower = typed.lowercase()
+        val rects = keys()
+        val hits = touches?.takeIf { it.size == typed.length }
+        val have = known.map { it.word.lowercase() }.toSet()
+        val found = ArrayList<WordDict.Correction>()
+        for (i in lower.indices) {
+            val own = rects.of(TouchKeys.base(lower[i])) ?: continue
+            val hit = hits?.get(i)?.hit
+            for ((ch, key) in rects.keys) {
+                if (!ch.isLetter() || ch == lower[i]) continue
+                val dp = Math.round(rects.distance(key, hit?.x ?: own.centerX, hit?.y ?: own.centerY))
+                if (dp > SIMILAR_DP) continue
+                val w = lower.replaceRange(i, i + 1, ch.toString())
+                if (w in have) continue
+                val f = dict.spellings(w).filter { it.word == w && !it.notAWord && !it.offensive }.maxOfOrNull { it.freq } ?: continue
+                if (f > RARE_FREQ) found.add(WordDict.Correction(w, f, dp))
             }
         }
-        val explanation = Explanation(typed, letters(typed, touches, model), candidates, exact?.freq, Explanation.Decision(auto, checks, finalRule, why), result, tuning = t.name)
-        return result to explanation
+        return found.maxWithOrNull(compareBy<WordDict.Correction> { weighted(it.freq) - it.distance }.thenBy { it.freq })
     }
 
     /** «1 раз», «3 раза», «5 раз». */
@@ -879,11 +1209,22 @@ class Suggester(
     /** Итог правила «клавиша соседнего ряда» ([RuRowFix], [EnRowFix]) для подсказок и отладки. */
     /** Итог деления слитных слов ([RuSplit], [EnSplit]); [strong] — обе части очень частые или по списку. */
     private class SplitDecision(val text: String?, val a: String, val b: String, val freqA: Int, val freqB: Int, val one: Boolean,
-                                val why: String, val strong: Boolean, val typoFreq: Int, val less: Int, val link: Boolean, val rivalRare: Int)
+                                val why: String, val strong: Boolean, val typoFreq: Int, val less: Int, val link: Boolean, val rivalRare: Int,
+                                val almost: SplitAlmost? = null)
+
+    /** Деление, части которого не прошли условия ([RuSplit.Almost], [EnSplit.Almost]). */
+    private class SplitAlmost(val a: String, val b: String, val freqA: Int, val freqB: Int, val stop: String?)
 
     private class RowDecision(val word: String?, val text: String, val short: String, val kind: String, val words: List<String>, val freq: Int?)
 
-    private class TwoLetter(val word: String?, val fix: Boolean, val text: String, val short: String, val hints: List<String>, val maxDp: Int, val maxDpRow: Int)
+    private class TwoLetter(val word: String?, val fix: Boolean, val text: String, val short: String, val hints: List<String>, val maxDp: Int, val maxDpRow: Int,
+                            val options: List<TwoOption>, val margin: Int)
+
+    /** Слово двухбуквенного правила: [cost] — касания, [limit] — порог, [row] — соседний ряд, [listed] — в списке частых. */
+    private class TwoOption(val word: String, val cost: Int, val limit: Int, val row: Boolean, val freq: Int, val listed: Boolean)
+
+    /** Каким правилом найдено слово таблицы отладки. */
+    private enum class From { SPACE, OTHER, WORDS, SPLIT, TWO, APOSTROPHE, CASE, DIGIT, NEAR, ROW, ALMOST, SIMILAR }
 
     /** Лучшее — в середине, второе — слева, третье — справа. */
     /** Где касание у пробела для строки «правило»: в зоне — «нижняя половина буквы», иначе [dp]. */
@@ -951,6 +1292,14 @@ class Suggester(
         const val RARE_MORE = 50
         /** Пометка правки «лишняя буква на далёкой клавише» в разборе. */
         const val FAR_MARK = "далёкая лишняя"
+        /** Похожее слово для отладки ([similar]): дальше этого, dp, — уже не похожее (сходство было бы ниже 0). */
+        private const val SIMILAR_DP = 99
+        /** Слово в короткой причине — не длиннее стольких знаков. */
+        private const val CELL_WORD = 10
+        /** Варианты, которые отбросило правило: видны в таблице отладки при любом итоге. */
+        private val REJECTED = setOf(From.SPACE, From.OTHER, From.WORDS, From.SPLIT, From.ALMOST, From.APOSTROPHE, From.CASE)
+        /** Причина не найдена: такой строки быть не должно (проверяет тест). */
+        const val UNEXPLAINED = "причина не описана"
         /** Последняя буква — соседняя клавиша нужной: замена дешевле на столько, dp. */
         const val LAST_NEIGHBOUR = 6
 

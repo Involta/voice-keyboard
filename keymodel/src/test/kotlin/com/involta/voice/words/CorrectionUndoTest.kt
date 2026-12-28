@@ -160,14 +160,17 @@ class CorrectionUndoTest {
     }
 
     @Test
-    fun swipeBeforeReplacementLearnsNothing() {
+    fun swipeBeforeReplacementCountsWhenWordIsFinished() {
         val text = SuggestionRow.Field(plainText = true, password = false, noSuggestions = false)
         val store = Learned()
         val learner = Learner { store }
-        // Свайп до замены в обучение не пишет; пробел ставит слово как набрано (TYPED).
+        // Сборка 337: свайп до замены — отмена той же пары, но только когда слово закончено как есть.
+        learner.keep("Прмвет", "Привет", Lang.RU, text)
+        assertEquals(0, store.size)
         learner.finished("Прмвет", "Прмвет", SuggestLog.How.TYPED, Lang.RU, text)
         learner.end()
-        assertEquals(0, store.size)
+        assertEquals(1, store.pair("прмвет", "привет")!!.undos)
+        assertNull(store.pair("прмвет", ""))
         // После прошлой отмены той же пары (запрет) — оставленное свайпом до замены «моим» не становится.
         learner.finished("Прмвет", "Привет", SuggestLog.How.AUTOCORRECT, Lang.RU, text)
         learner.undone("Прмвет", "Привет")

@@ -47,7 +47,7 @@ class UserTermsTypingTest {
                 assertNull(w, sg.suggest(w, null, t).autocorrect)
                 assertNull(w, SeparatorFix.decide(WordContext(w, null), t, " ") { c, tt -> sg.suggest(c.typed, c.previous, tt) })
                 val x = sg.explain(w, null, t)
-                assertTrue(w + ": " + x.decision.why.map { it.text }, x.decision.why.any { !it.ok && it.text == "«$w» есть в «Словаре»: не трогать" })
+                assertTrue(w + ": " + x.decision.why.map { it.text }, x.decision.why.any { !it.ok && it.text == "«$w» есть в «Словаре»: не менять" })
             }
             // Без «Словаря» (состояние диктовки ещё не создано) — слово не защищено.
             for (w in words) println("без «Словаря»: $w → ${s(d, lang, emptyList()).suggest(w, null, touches(w, rects(lang))).autocorrect}")

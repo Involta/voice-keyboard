@@ -21,7 +21,6 @@ class AppStringsTest {
 
     /** Отдельные литералы: заметки окна отладки (VoiceIme) и слово прогрева словаря форм. */
     private val allowed = setOf(
-        "VoiceIme.kt" to "автозамена выключена в настройках",
         "VoiceIme.kt" to "Поле пароля: касания не показываются.",
         "VoiceIme.kt" to "Последнее набранное слово.",
         "VoiceIme.kt" to "Подсказок здесь нет: \$noWords.",

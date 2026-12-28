@@ -36,7 +36,7 @@ class KeyFontCoverageTest {
                 for (cell in Sheets.build(sheet, lang, GridOptions(digitsRow = digits)).lines.flatten()) {
                     cell.label?.let { out += it }
                     when (val t = cell.tap) {
-                        is Tap.Type -> (listOf(t.text) + t.more.filter { it != MORE_EMOJI }).forEach {
+                        is Tap.Type -> (listOf(t.text) + t.more).forEach {
                             out += it
                             out += ShiftLatch.upper(it)
                         }

@@ -18,6 +18,8 @@ data class Explanation(
     val touchesOnly: Boolean = false,
     /** Набор порогов касаний, по которому решено ([TouchTuning.name]): портрет или альбом. */
     val tuning: String = TouchTuning.PORTRAIT.name,
+    /** Слова таблицы отладки (сборка 335); null — старая запись лога. */
+    val table: Table? = null,
 ) {
     companion object {
         const val MAX_CANDIDATES = 5
@@ -26,12 +28,24 @@ data class Explanation(
         fun touchesOnly(typed: String, touches: List<Touch?>?, reason: String): Explanation {
             val all = touches?.takeIf { it.size == typed.length }
             val letters = typed.lowercase().mapIndexed { i, c -> Letter(c, all?.getOrNull(i), emptyList()) }
-            return Explanation(typed, letters, emptyList(), null, Decision(null, listOf(Check(false, reason)), reason, listOf(Check(false, reason))), Suggestions.None, touchesOnly = true)
+            return Explanation(typed, letters, emptyList(), null, Decision(null, listOf(Check(false, reason)), reason, listOf(Check(false, reason, name = "Поле"))), Suggestions.None, touchesOnly = true)
         }
     }
 
     /** Символ слова, его касание, список букв касания ([keys], первая — куда попал палец), [miss] — мимо клавиш. */
     data class Letter(val letter: Char, val touch: Touch?, val keys: List<KeyCost>, val miss: Boolean = false)
+
+    /** Слово, которое мог бы поставить пробел: [touch] — касания в dp, [freq] — частота × [Suggester.FREQ_WEIGHT] и бонусы.
+     * [why] — «почему нет» для экспорта, из решения автозамены (null — запись лога без него), [pinned] — видно в таблице
+     * при любом итоге: вариант, отброшенный правилом, или похожее слово дальше предела. */
+    data class Option(val word: String, val touch: Int, val freq: Int, val why: String? = null, val pinned: Boolean = false) {
+        val accuracy: Int get() = 100 - touch
+        /** Итог без правила. */
+        val total: Int get() = accuracy + freq
+    }
+
+    /** Слова таблицы отладки: варианты замены, набранное слово и есть ли оно в словаре ([typedKnown]). */
+    data class Table(val options: List<Option>, val typed: Option, val typedKnown: Boolean)
 
     enum class Source { USER, COMPLETION, CORRECTION }
 
@@ -52,13 +66,13 @@ data class Explanation(
         val total: Int,
     )
 
-    /** Условие автозамены: [text] — полностью (лог), [short] — коротко (окно отладки). */
-    data class Check(val ok: Boolean, val text: String, val short: String = text)
+    /** Условие автозамены: [text] — полностью, [short] — коротко (лог); [rule] — жёлтая строка: решило правило или поправка; [name] — название проверки, левый столбец (пусто — старая запись). */
+    data class Check(val ok: Boolean, val text: String, val short: String = text, val rule: Boolean = false, val name: String = "")
 
     /**
      * [autocorrect] — на что пробел заменит слово (null — без автозамены); [rule] — какое правило
-     * сработало; [checks] — условия (лог). [why] — условия для окна отладки простыми словами: при
-     * замене — только выполненные, без замены — выполненные и то, из-за чего замены нет (сборка 320).
+     * сработало; [checks] — условия (записи лога до 335). [why] — строки окна отладки и лога: зелёные,
+     * жёлтые ([Check.rule]), красные; у каждого слова с итогом выше поставленного есть причина (сборка 335).
      */
     data class Decision(val autocorrect: String?, val checks: List<Check>, val rule: String = "", val why: List<Check> = emptyList())
 

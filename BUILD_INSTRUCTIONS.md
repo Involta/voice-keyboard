@@ -4,7 +4,7 @@
 
 - Ubuntu 26.04 x86_64.
 - RAM: 2 GB or more.
-- Free disk space: 15 GB or more.
+- Free disk space: 25 GB or more.
 
 ## Build
 

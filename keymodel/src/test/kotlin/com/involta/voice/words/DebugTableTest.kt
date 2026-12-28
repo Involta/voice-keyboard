@@ -76,17 +76,52 @@ class DebugTableTest {
     fun candidatesWinnerAndTypedRow() {
         val x = Suggester(dict).explain("привеь", null)
         val rows = DebugTable.candidates(x)
-        assertEquals("привет", rows.first { it.winner }.word)
-        assertEquals(1, rows.count { it.winner })
-        val typed = rows.last()
-        assertTrue(typed.typed)
-        assertEquals("привеь", typed.word)
-        assertEquals("(набрано)", typed.edits)
+        // Первая — то, что поставит пробел; набранного нет в словаре — его строки нет.
+        assertEquals("привет", rows.first().word)
+        assertEquals(listOf(true) + List(rows.size - 1) { false }, rows.map { it.winner })
+        assertTrue(rows.none { it.word == "привеь" })
         assertEquals("АВТОЗАМЕНА → «привет»", DebugTable.decision(x, null))
         assertEquals("только подсказки (адресная строка)", DebugTable.decision(x, "адресная строка"))
         val best = x.candidates.first()
         assertEquals(listOf("нет в словарях", "3+ буквы", "касания ${best.cost} ≤ ${Suggester.AUTO_DP} dp", "итог ${best.total} ≥ -${Suggester.AUTO_SCORE}", "конец −${Suggester.LAST_NEIGHBOUR}"),
             x.decision.checks.map { it.short })
         assertTrue(x.decision.rule.startsWith("нет в словаре"))
+    }
+
+    private fun table(typed: Explanation.Option, known: Boolean, vararg o: Explanation.Option) = Explanation.Table(o.toList(), typed, known)
+    private fun o(w: String, touch: Int, freq: Int) = Explanation.Option(w, touch, freq)
+    private fun text(t: Explanation.Table, auto: String?) = DebugTable.rows(t, auto).map { "${it.option.word} ${it.option.accuracy} ${it.option.freq} ${it.rule} ${it.total}" }
+
+    /** Точность + частота + правило = итог; правило — ровно до победы на 1 (сборка 335). */
+    @Test
+    fun ruleFillsTheGapToTheBestRival() {
+        // Хватает своего итога — правила нет; набранного нет в словаре — его строки нет.
+        assertEquals(listOf("мир 79 9 0 88", "стр 79 6 0 85"), text(table(o("мтр", 0, 0), false, o("стр", 21, 6), o("мир", 21, 9)), "мир"))
+        // Не хватает — столько, чтобы обойти лучшего на 1.
+        assertEquals(listOf("страна 65 8 34 107", "стр сна 100 6 0 106"), text(table(o("стрсна", 0, 0), false, o("стр сна", 0, 6), o("страна", 35, 8)), "страна"))
+        // Поровну — тоже правило: первым должно быть одно слово.
+        assertEquals(listOf("а 80 5 1 86", "б 80 5 0 85"), text(table(o("в", 0, 0), false, o("б", 20, 5), o("а", 20, 5)), "а"))
+        // Замены нет: набранное сверху, при нужде — с правилом.
+        assertEquals(listOf("cant 100 6 2 108", "can't 97 10 0 107"), text(table(o("cant", 0, 6), true, o("can't", 3, 10)), null))
+        // Набранное из словаря при замене — соперник и видно.
+        assertEquals(listOf("ладно 80 5 17 102", "лажно 100 1 0 101"), text(table(o("лажно", 0, 1), true, o("ладно", 20, 5)), "ладно"))
+        // Повтор — лучшая строка; регистр — поставленного слова.
+        assertEquals(listOf("были дома 100 9 0 109"), text(table(o("былидома", 0, 0), false, o("были дома", 10, 9), o("были дома", 0, 9)), "были дома"))
+        assertEquals(listOf("Paris 100 8 0 108"), text(table(o("paris", 0, 8), true, o("Paris", 0, 8)), "Paris"))
+    }
+
+    /** Округление прячет разницу — числа с десятыми. */
+    @Test
+    fun tenthsWhenRoundingHidesTheGap() {
+        assertEquals("+5" to "+6", DebugTable.need(90, 100))
+        assertEquals("+5,9" to "+6,0", DebugTable.need(99, 100))
+        assertEquals("+6" to "+6", DebugTable.need(100, 100))
+        assertEquals(Triple("+9", "+2", "6"), DebugTable.more(150, 33, 100))
+        assertEquals(Triple("+9,2", "+3,3", "6,0"), DebugTable.more(153, 55, 100))
+    }
+
+    @Test
+    fun columnsAreTheAgreedWidths() {
+        assertEquals(listOf("кандидат", "сходство", "частота", "правило", "итог"), DebugTable.candidateHeader().map { it.text })
     }
 }

@@ -1,7 +1,8 @@
 # Файлы моделей и словарей для мастера настройки (шаг «Загрузка модели и словарей»).
 # Формат: sha256 байт путь-в-assets url распаковка ("-" — пусто). Сверяется с gigaam-models.lock,
 # sage-model.lock и dictionaries.lock тестом SetupManifestTest.
-# Адрес — assets_url lock-файла + имя файла в релизе (4-я колонка lock, если есть); в APK этих файлов нет.
+# Адрес — assets_url lock-файла + имя файла в релизе (4-я колонка lock, если есть; полный адрес https:// в
+# 4-й колонке — файл из другого релиза: main_ru-v27.dict в v1.2); в APK этих файлов нет.
 
 # Распознавание речи — GigaAM v4
 c0eb2185b884ceaef5f0ab79d01f6032591577f1aabbf04b85e7e157436ed69c 241144602 gigaam/v4_rnnt_640ms_stream_step.int8.onnx https://github.com/Involta/voice-keyboard/releases/download/v1.0/v4_rnnt_640ms_stream_step.int8.onnx -
@@ -19,7 +20,7 @@ f130587a9cc86749fc77bb9aac393259a4d05acb6bcd5b0486392a19540581b3 1223048 sage/to
 bd05ba8658a199897510cd84cd98ec1424c812259db6e03319c33a5bfcac2b90 1270925 sage/merges.txt https://github.com/Involta/voice-keyboard/releases/download/v1.0/sage-merges.txt -
 
 # Словари подсказок и форм слов
-c206f2f830605b265e89f67833bd2bdc889e5c7b91b6ce46a31a84a8c5f0115a 28574534 dict/main_ru.dict https://github.com/Involta/voice-keyboard/releases/download/v1.1/main_ru-v25.dict -
+22654e4a0dd03026bd002dae60591eab74fe4915a9d884b15f40d00357e1030a 28480946 dict/main_ru.dict https://github.com/Involta/voice-keyboard/releases/download/v1.2/main_ru-v27.dict -
 718bac64c73c10c16073a199402657283d9b64c04188b694f6d3e9b0d85440f4 8442043 dict/morph/ https://github.com/Involta/voice-keyboard/releases/download/v1.1/pymorphy3_dicts_ru-2.4.417150.4580142-py2.py3-none-any.whl pymorphy3_dicts_ru/data/
-20f49636b201b941e2a7a6bc1953b05dd7c8244042deb7bda5620232f6d49c31 2498728 dict/main_en_us.dict https://github.com/Involta/voice-keyboard/releases/download/v1.1/main_en_us-v6.dict -
+172aed8b653c7bd954aa0b1f162970c7df291189584f36e10ee243a4938f8c47 2498782 dict/main_en_us.dict https://github.com/Involta/voice-keyboard/releases/download/v1.2/main_en_us-v7.dict -
 db97848613712609c98e420dc35af9ecbf06010e7626d2c34e2524987401fee8 35721 dict/terms.txt https://github.com/Involta/voice-keyboard/releases/download/v1.1/terms_dictionary-v1.txt -

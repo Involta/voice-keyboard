@@ -83,7 +83,12 @@ object EnSplit {
     data class Result(
         val text: String?, val first: String, val second: String, val freqFirst: Int, val freqSecond: Int,
         val link: Boolean, val one: Boolean, val why: String,
+        /** Почти подошло ([text] null) — для таблицы отладки (сборка 335). */
+        val almost: Almost? = null,
     )
+
+    /** Деление «[a] [b]», которое не прошло условия: частоты частей; [stop] — часть составного слова ([STOP], [TAIL]). */
+    data class Almost(val a: String, val b: String, val freqA: Int, val freqB: Int, val stop: String? = null)
 
     /**
      * Лучшее деление [typed] ([spellings] — написания в словаре, [next] — следующие слова). null —
@@ -103,8 +108,8 @@ object EnSplit {
         }
         var best: Result? = null
         var bestScore = Int.MIN_VALUE
-        var almost: Pair<Int, String>? = null
-        fun near(score: Int, why: String) { if (almost == null || score > almost!!.first) almost = score to why }
+        var almost: Triple<Int, String, Almost>? = null
+        fun near(score: Int, why: String, x: Almost) { if (almost == null || score > almost!!.first) almost = Triple(score, why, x) }
         for (i in 2..t.length - 2) {
             val a = t.substring(0, i)
             val b = t.substring(i)
@@ -113,11 +118,11 @@ object EnSplit {
             val fb = freq(b)
             val inDict = (a.length > 2 && fa >= 0 || a in TWO) && (b.length > 2 && fb >= 0 || b in TWO)
             val sum = maxOf(fa, 0) + maxOf(fb, 0)
-            if (a in STOP) { if (inDict) near(sum, "деление «$a $b»: «$a» — часть составного слова, не делится"); continue }
-            if (b in TAIL) { if (inDict) near(sum, "деление «$a $b»: «$b» — часть составного слова, не делится"); continue }
+            if (a in STOP) { if (inDict) near(sum, "деление «$a $b»: «$a» — часть составного слова, не делится", Almost(a, b, fa, fb, a)); continue }
+            if (b in TAIL) { if (inDict) near(sum, "деление «$a $b»: «$b» — часть составного слова, не делится", Almost(a, b, fa, fb, b)); continue }
             val bad = listOfNotNull(part(a, fa), part(b, fb))
             if (bad.isNotEmpty()) {
-                if (inDict) near(sum, "деление «$a $b»: " + bad.joinToString("; "))
+                if (inDict) near(sum, "деление «$a $b»: " + bad.joinToString("; "), Almost(a, b, fa, fb))
                 continue
             }
             val link = next(a).any { it.equals(b, ignoreCase = true) }
@@ -128,7 +133,7 @@ object EnSplit {
                     "две частых слова слитно: «$a» ${fq(a, fa)} + «$b» ${fq(b, fb)}" + if (link) ", есть связь «следующее слово»" else "")
             }
         }
-        return best ?: almost?.let { Result(null, "", "", -1, -1, false, false, it.second) }
+        return best ?: almost?.let { Result(null, "", "", -1, -1, false, false, it.second, it.third) }
     }
 
     private fun fq(w: String, f: Int) = if (w.length == 2) "(из списка)" else "част $f"

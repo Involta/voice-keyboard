@@ -114,13 +114,13 @@ class SheetsTest {
 
     @Test
     fun symbolsBottomRowLikeLetters() {
-        // Нижний ряд «123» — как на буквах (те же доли), «АБВ»/«ABC» на месте звёздочки, смайлика нет.
+        // Нижний ряд «123» — как на буквах (те же доли), «АБВ»/«ABC» на месте звёздочки; смайлик — только в третьем ряду.
         for (lang in Lang.entries) for (digits in listOf(true, false)) {
             val letters = Sheets.build(Sheet.LETTERS, lang, GridOptions(digits))
             val g = Sheets.build(Sheet.SYMBOLS, lang, GridOptions(digits))
             val row = g.lines.last()
             assertEquals(listOf(Tap.Page(Sheet.LETTERS, lang.lettersLabel), Tap.Type(","), Tap.Space, Tap.Type("."), Tap.Enter), row.map { it.tap })
-            assertTrue(g.lines.flatten().none { it.tap == Tap.Emoji })
+            assertEquals(listOf(g.lines.size - 2), g.lines.indices.filter { r -> g.lines[r].any { it.tap == Tap.Emoji } })
             val m = KeyMetrics(1080f)
             val want = letters.lines.last().map { it.span * m.unit(letters) }
             val got = row.map { it.span * m.unit(g) }
@@ -173,9 +173,9 @@ class SheetsTest {
             assertEquals("-/:;()₽&@\"", texts(s[1]))
             assertEquals("_<>?!'", texts(s[2]))
             val third = keys(s[2])
-            assertEquals("_", (third.first().tap as Tap.Type).text)
+            assertEquals(Tap.Emoji, third.first().tap)
             assertEquals(Tap.Erase, third.last().tap)
-            // Пять знаков третьего ряда шире обычной клавиши.
+            // Шесть знаков третьего ряда шире обычной клавиши.
             assertTrue(third.drop(1).dropLast(1).all { it.span > 1f })
         }
         // Без ряда цифр (настройка) на месте скобок — цифры клавишами.
@@ -230,14 +230,14 @@ class SheetsTest {
             val unit = m.unit(g)
             // Ряды 1–2: 10 клавиш по 89,8 (замер iPhone 89,3–89,9).
             for (r in 0..1) for (c in rows[r]) assertEquals(89.8f, c.span * unit - m.gapX, 0.5f)
-            // Третий ряд: «_» 120,75, отступ 38,05, пять по 132,3 через зазор, отступ 38,05, 120,75.
+            // Третий ряд: смайлик 120,75, отступ 38,05, шесть по 107,5 через зазор, отступ 38,05, 120,75.
             val third = rows[2]
             val px = third.map { it.span * unit }
             assertEquals(120.75f, px[0] - m.gapX, 1f)
             assertEquals(38.05f, px[1] + m.gapX, 1f)
-            for (k in 2..6) assertEquals(132.3f, px[k] - m.gapX, 1f)
-            assertEquals(38.05f, px[7] + m.gapX, 1f)
-            assertEquals(120.75f, px[8] - m.gapX, 1f)
+            for (k in 2..7) assertEquals(107.5f, px[k] - m.gapX, 1f)
+            assertEquals(38.05f, px[8] + m.gapX, 1f)
+            assertEquals(120.75f, px[9] - m.gapX, 1f)
         }
     }
 
@@ -261,18 +261,26 @@ class SheetsTest {
     }
 
     @Test
-    fun underscoreLongPressOpensEmoji() {
+    fun smileThenUnderscoreWithoutLongPress() {
         for (lang in Lang.entries) for (digits in listOf(true, false)) {
-            val cells = Sheets.build(Sheet.SYMBOLS, lang, GridOptions(digits)).lines.flatten()
-            val under = cells.map { it.tap }.filterIsInstance<Tap.Type>().single { it.text == "_" }
-            // Короткий тап печатает «_», долгое нажатие — один вариант «эмодзи» (не знак).
-            assertEquals(Tap.Type("_", more = listOf(MORE_EMOJI)), under)
+            val third = keys(Sheets.build(Sheet.SYMBOLS, lang, GridOptions(digits)).lines.let { it[it.size - 2] })
+            // Смайлик открывает эмодзи, рядом «_» — без вариантов долгого нажатия.
+            assertEquals(listOf(Tap.Emoji, Tap.Type("_")), third.take(2).map { it.tap })
+        }
+    }
+
+    /** Долгое нажатие на «0» — окно отладки: на буквах и на «123», в обеих раскладках; у других клавиш — нет. */
+    @Test
+    fun holdZeroOpensDebug() {
+        for (lang in Lang.entries) for (sheet in Sheet.entries) {
+            val hold = Sheets.build(sheet, lang).lines.flatten().map { it.tap }.filterIsInstance<Tap.Type>().filter { it.holdDebug }
+            assertEquals("$lang $sheet", listOf("0"), hold.map { it.text })
         }
     }
 
     @Test
     fun otherLongPressVariantsUnchanged() {
-        // Варианты всех клавиш, кроме «_», — как до сборки 236; «эмодзи» нет больше нигде.
+        // Варианты всех клавиш — как до сборки 236; у «_» вариантов нет.
         val want = mapOf(
             "е" to "ё", "ь" to "ъ",
             "a" to "à á â ä æ ã å ā", "e" to "è é ê ë ē ė ę", "i" to "ì í î ï ī į",
@@ -284,7 +292,6 @@ class SheetsTest {
         ).mapValues { it.value.split(' ') }
         for (lang in Lang.entries) for (sheet in Sheet.entries) for (digits in listOf(true, false)) {
             for (t in Sheets.build(sheet, lang, GridOptions(digits)).lines.flatten().map { it.tap }.filterIsInstance<Tap.Type>()) {
-                if (t.text == "_") continue
                 assertEquals("$lang $sheet «${t.text}»", want[t.text].orEmpty(), t.more)
             }
         }

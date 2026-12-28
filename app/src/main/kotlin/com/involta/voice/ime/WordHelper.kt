@@ -110,10 +110,10 @@ class WordHelper(
 
     fun close() { thread.quitSafely() }
 
-    private companion object {
-        const val TAG = "VoiceKbdWords"
+    companion object {
+        private const val TAG = "VoiceKbdWords"
         /** Словари подсказок в assets по языкам. */
         val DICTS = mapOf(Lang.RU to "dict/main_ru.dict", Lang.EN to "dict/main_en_us.dict")
-        val TOKEN = Any()
+        private val TOKEN = Any()
     }
 }

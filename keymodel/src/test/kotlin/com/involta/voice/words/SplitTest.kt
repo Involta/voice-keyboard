@@ -126,7 +126,7 @@ class SplitTest {
         repeat(Learned.UNDOS_TO_FORBID) { l.undone("приветкак", "привет как") }
         assertNull(ruA("приветкак", ruS(learned = l)).autocorrect)
         val x = ruS(learned = l).explain("приветкак", null, touches("приветкак", KeyRects.PHONE))
-        assertTrue(x.decision.why.any { !it.ok && it.text.contains("вы отменяли") })
+        assertTrue(x.decision.why.any { !it.ok && it.text.contains("вы дважды отменили замену") })
         // ⌫ сразу после — откат, как у любой автозамены.
         val fix = SeparatorFix.decide(WordContext("приветкак", null), touches("приветкак", KeyRects.PHONE)) { c, tt -> ruS().suggest(c.typed, c.previous, tt) }!!
         assertEquals("привет как", fix.corrected)
@@ -141,11 +141,11 @@ class SplitTest {
         val x = ruS().explain("приветкак", null, touches("приветкак", KeyRects.PHONE))
         val v = DebugTable.verdict(x, null)
         assertTrue(v.yes)
-        assertTrue(v.items.any { it.text == "две частых слова слитно: «привет» част 81 + «как» част 186" })
+        assertTrue(v.items.any { it.text == "«привет» и «как» есть в словаре" })
         assertEquals("привет как", x.candidates.first().word)
         val n = DebugTable.verdict(ruS().explain("автомойка", null, touches("автомойка", KeyRects.PHONE)), null)
         assertFalse(n.yes)
-        assertTrue(n.items.any { !it.ok && it.text == "деление «авто мойка»: «авто» — часть составного слова, не делится" })
+        assertTrue(n.items.any { !it.ok && it.name == "Два слова" && it.text == "«авто мойка»: «авто» — часть сложного слова" })
         assertTrue(HelpText.parts().any { it.text.contains("приветкак → привет как") })
     }
 

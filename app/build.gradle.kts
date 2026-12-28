@@ -90,7 +90,7 @@ val copyDictionary by tasks.registering {
     outputs.dir(dictAssets)
     doLast {
         val entries = dictLock.readLines().map { it.trim().split(Regex("\\s+")) }
-            .filter { it.size == 3 && it[0].matches(Regex("[0-9a-f]{64}")) }
+            .filter { it.size >= 3 && it[0].matches(Regex("[0-9a-f]{64}")) }.map { it.take(3) }
         val out = dictAssets.get().dir("dict").asFile
         out.deleteRecursively()
         out.mkdirs()
@@ -214,11 +214,11 @@ val copySageModel by tasks.registering {
 }
 if (bundleModels) tasks.named("preBuild") { dependsOn(copySageModel) }
 
-// ONNX Runtime (Microsoft, MIT) — один на всё приложение: официальный AAR onnxruntime-android обычной
-// зависимостью, его libonnxruntime.so и libonnxruntime4j_jni.so попадают в APK как есть (arm64-v8a, x86_64).
+// ONNX Runtime (Microsoft, MIT) — один на всё приложение: исходники Microsoft, собранные нами
+// без телеметрии (tools/build-ort.sh, флаг --no_telemetry), AAR — зависимостью из каталога сборки; его libonnxruntime.so и libonnxruntime4j_jni.so попадают в APK как есть (arm64-v8a, x86_64).
 // Им пользуются и SAGE (Java API ai.onnxruntime), и голосовой ввод: libsherpa-onnx-jni.so (gigaam-stream)
 // собран на заголовках и libonnxruntime.so из этого же AAR (tools/build-sherpa.sh) и своего рантайма не несёт.
-val ortVersion = "1.32.0"
+val ortVersion = "1.32.0-notelemetry"
 
 /**
  * Сборка для x86_64-эмулятора (-Pvoicelab.emu=true или VOICELAB_EMU=true): библиотеки x86_64,
@@ -241,7 +241,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("VERSION_CODE") ?: "100").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "1.1"
+        versionName = System.getenv("VERSION_NAME") ?: "1.2"
         // Движок gigaam-stream (sherpa-onnx) собран только под arm64-v8a; эмулятор — x86_64 без голоса.
         ndk { abiFilters += if (emuBuild) "x86_64" else "arm64-v8a" }
         buildConfigField("boolean", "VOICE_ENGINE", (!emuBuild || emuVoice).toString())
@@ -305,7 +305,7 @@ dependencies {
     // Streaming GigaAM v4 RNNT e2e with hotwords (sherpa-onnx from third_party): Russian voice input.
     implementation(project(":gigaam-stream"))
     // ONNX Runtime (MIT): SAGE и голосовой ввод (sherpa-onnx), один libonnxruntime.so в APK.
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:$ortVersion")
+    implementation("com.involta.onnxruntime:onnxruntime-android:$ortVersion")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.1")
@@ -313,4 +313,25 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+}
+
+// Интернет — только загрузчику: собранный манифест (вместе с манифестами библиотек) не содержит
+// компонентов ONNX Runtime (телеметрия), и сеть разрешена одному процессу :download.
+androidComponents {
+    onVariants { variant ->
+        val name = variant.name.replaceFirstChar { it.uppercase() }
+        val merged = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST)
+        val check = tasks.register("check${name}Network") {
+            description = "Проверяет, что в манифесте нет телеметрии ONNX Runtime и сеть есть только у загрузчика"
+            inputs.file(merged)
+            doLast {
+                val text = merged.get().asFile.readText().replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), "")
+                if ("ai.onnxruntime" in text) throw GradleException("Манифест: компонент ONNX Runtime (телеметрия?): нужна наша сборка без телеметрии, tools/build-ort.sh")
+                val allowed = Regex("<process\\s[^>]*android:process=\"([^\"]*)\"[^>]*>\\s*<allow-permission\\s+android:name=\"android.permission.INTERNET\"").findAll(text).map { it.groupValues[1] }.toList()
+                if (Regex("<allow-permission").findAll(text).count() != 1 || allowed != listOf(":download") || "<deny-permission" !in text)
+                    throw GradleException("Манифест: интернет должен быть разрешён только процессу :download, а разрешён: $allowed")
+            }
+        }
+        tasks.configureEach { if (this.name == "assemble$name" || this.name == "package$name") dependsOn(check) }
+    }
 }
