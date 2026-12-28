@@ -90,7 +90,7 @@ class WhyListTest {
     @Test fun undoneNo() { assumeTrue(ru != null)
         val d = buildTestDict(mapOf("привет" to 200))
         val l = Learned().apply { repeat(Learned.UNDOS_TO_FORBID) { undone("првет", "привет") } }
-        no(run(ruS(d = d, learned = l), "првет", centre("првет", KeyRects.PHONE)), listOf("замену на «привет» вы отменяли: не трогать", "соседний ряд: одной заменой"), "слова «првет» нет в словарях")
+        no(run(ruS(d = d, learned = l), "првет", centre("првет", KeyRects.PHONE)), listOf("вы дважды отменили исправление этого слова", "замену на «привет» вы отменяли: не трогать", "соседний ряд: одной заменой"), "слова «првет» нет в словарях")
     }
 
     // ---- слово есть в словаре ----
@@ -160,7 +160,7 @@ class WhyListTest {
 
     @Test fun caseUndoneNo() { assumeTrue(en != null)
         val l = Learned().apply { repeat(Learned.UNDOS_TO_FORBID) { undone("i", "I") } }
-        no(en("i", s = enS(learned = l)), listOf("замену на «I» вы отменяли"), "«I» в словаре пишется с заглавной")
+        no(en("i", s = enS(learned = l)), listOf("вы дважды отменили исправление этого слова", "замену на «I» вы отменяли"), "«I» в словаре пишется с заглавной")
     }
 
     @Test fun contractionYes() { assumeTrue(en != null)
@@ -170,7 +170,7 @@ class WhyListTest {
     @Test fun contractionUndoneNo() {
         val d = buildTestDict(mapOf("don't" to 200))
         val l = Learned().apply { repeat(Learned.UNDOS_TO_FORBID) { undone("dont", "don't") } }
-        no(run(enS(d = d, learned = l), "dont", null), listOf("замену на «don't» вы отменяли"))
+        no(run(enS(d = d, learned = l), "dont", null), listOf("вы дважды отменили исправление этого слова", "замену на «don't» вы отменяли"))
     }
 
     @Test fun slangNo() { assumeTrue(en != null)
@@ -225,7 +225,7 @@ class WhyListTest {
     @Test fun rowUndoneNo() {
         val d = buildTestDict(mapOf("watch" to 160))
         val l = Learned().apply { repeat(Learned.UNDOS_TO_FORBID) { undone("watcu", "watch") } }
-        no(run(enS(d = d, learned = l), "watcu", null), listOf("ближайшее слово далеко", "замену на «watch» вы отменяли"))
+        no(run(enS(d = d, learned = l), "watcu", null), listOf("вы дважды отменили исправление этого слова", "ближайшее слово далеко", "замену на «watch» вы отменяли"))
     }
 
     // ---- не трогать ----
