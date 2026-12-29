@@ -73,6 +73,15 @@
     <string name="wizard_done_title">All set</string>
     <string name="wizard_done_text">The keyboard is on and the models are downloaded.</string>
     <string name="wizard_done_button">Open Settings</string>
+    <string name="wizard_voice_check_title">Voice check</string>
+    <string name="wizard_voice_check_hint">Tap the button and say a few words to make sure dictation works.</string>
+    <string name="wizard_voice_check_no_mic">Microphone permission is needed to test dictation.</string>
+    <string name="wizard_voice_check_start">Test Voice</string>
+    <string name="wizard_voice_check_stop">Stop</string>
+    <string name="wizard_voice_check_again">Test Again</string>
+    <string name="wizard_voice_check_loading">Loading model… you can start speaking</string>
+    <string name="wizard_voice_check_listening">Listening…</string>
+    <string name="wizard_voice_check_empty">No speech detected. Try again.</string>
     <!-- Экран диктовки -->
     <string name="dictation_speak">Speak now…</string>
     <string name="dictation_loading">Loading model… keep talking, nothing will be lost</string>

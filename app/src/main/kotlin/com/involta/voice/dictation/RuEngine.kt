@@ -177,14 +177,18 @@ class RuEngine(context: Context) {
 
     private fun closeNow() {
         closeWhenIdle = false
-        recognizer?.close()
+        unloadRequested = false
+        val old = recognizer
         recognizer = null
+        old?.close()
+        if (old != null) Log.i(TAG, "model unloaded")
         if (shutdownWhenIdle) executor.shutdown()
     }
 
     suspend fun preload() = withContext(dispatcher) { recognizerBlocking() }
 
     @Volatile private var preloadQueued = false
+    @Volatile private var unloadRequested = false
 
     /**
      * Загрузить модель в фоне (при старте клавиатуры), не дожидаясь микрофона. Одна загрузка:
@@ -193,11 +197,12 @@ class RuEngine(context: Context) {
      */
     fun preloadInBackground() {
         if (recognizer != null || preloadQueued || shutdownWhenIdle) return
+        unloadRequested = false
         preloadQueued = true
         try {
             executor.execute {
                 try {
-                    if (!shutdownWhenIdle) recognizerBlocking()
+                    if (!shutdownWhenIdle && !unloadRequested) recognizerBlocking()
                 } catch (e: Throwable) {
                     Log.e(TAG, "model preload failed", e)
                 } finally {
@@ -209,8 +214,26 @@ class RuEngine(context: Context) {
         }
     }
 
+    /**
+     * Выгрузить модель в фоне при нехватке памяти. Если прямо сейчас идёт диктовка, выгрузка
+     * откладывается до её завершения; ещё не начавшийся фоновый прогрев отменяется.
+     * При следующей диктовке или открытии клавиатуры модель загрузится заново.
+     */
+    fun unloadInBackground() {
+        unloadRequested = true
+        if (recognizer == null && !preloadQueued) return
+        try {
+            executor.execute {
+                if (!unloadRequested) return@execute
+                closeWhenIdle = true
+                if (activeStreams == 0) closeNow()
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {}
+    }
+
     /** Выгрузить модель (после текущей диктовки). Повторная загрузка — при следующей диктовке. */
     suspend fun unload() = withContext(dispatcher) {
+        unloadRequested = true
         closeWhenIdle = true
         if (activeStreams == 0) closeNow()
     }

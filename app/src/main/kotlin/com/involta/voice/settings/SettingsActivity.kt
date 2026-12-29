@@ -401,7 +401,7 @@ class SettingsActivity : ComponentActivity() {
                 if (files.status.value == SetupFiles.Status.IDLE) download()
             }
         }
-        SetupWizard(step, segments, files, SetupActions(
+        SetupWizard(step, segments, files, state.mic, SetupActions(
             enable = { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
             select = { pick() },
             mic = { askMic() },
