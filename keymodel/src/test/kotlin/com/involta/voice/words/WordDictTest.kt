@@ -51,6 +51,42 @@ class WordDictTest {
     }
 
     @Test
+    fun nearSwapsAcrossCompressedNodesAfterPruningSibling() {
+        // Сжатое дерево ca → {nons, ts}. Первая ветка отсекается внутри узла.
+        // Для «ctas» → «cats» нужны строки до и после «a» из общего префикса.
+        val bytes = ByteArrayOutputStream().apply {
+            write(ByteBuffer.allocate(12).putInt(0x9BC13AFE.toInt()).putShort(202).putShort(0).putInt(12).array())
+            write(1)
+            write(0x60) // несколько букв, однобайтный адрес детей
+            write("ca".toByteArray())
+            write(0x1F)
+            write(1)
+            write(2)
+            for (suffix in listOf("nons", "ts")) {
+                write(0x30) // несколько букв, конец слова
+                write(suffix.toByteArray())
+                write(0x1F)
+                write(100)
+            }
+        }
+        val dict = WordDict(ByteBuffer.wrap(bytes.toByteArray()))
+        val model = TouchKeys("ctas", rects = KeyRects.PHONE_EN)
+        assertEquals(listOf(WordDict.Correction("cats", 100, TouchKeys.SWAP, linked = false)),
+            dict.near("ctas", Suggester.NEAR_DP, model = model))
+    }
+
+    @Test
+    fun nearKeepsDoubleLetterCostsAndStableTies() {
+        val dict = build(mapOf("told" to 200, "toll" to 100, "tool" to 100))
+        val model = TouchKeys("tol", rects = KeyRects.PHONE_EN)
+        assertEquals(listOf(
+            WordDict.Correction("toll", 100, TouchKeys.DOUBLE, linked = false),
+            WordDict.Correction("tool", 100, TouchKeys.DOUBLE, linked = false),
+            WordDict.Correction("told", 200, TouchKeys.EDIT, linked = false),
+        ), dict.near("tol", Suggester.NEAR_DP, model = model))
+    }
+
+    @Test
     fun suggesterCorrectsTypoAndKeepsCase() {
         val s = Suggester(small)
         val r = s.suggest("Кнлпка", null)
