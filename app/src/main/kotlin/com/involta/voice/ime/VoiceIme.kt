@@ -278,14 +278,22 @@ class VoiceIme : InputMethodService(), KeySink {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        // Памяти мало — нейросеть выгружается (загрузится при следующей проверке).
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) { neural.trim(); clearNeural() }
+        applyMemoryTrim(com.involta.voice.memory.MemoryTrim.onTrim(level))
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
-        neural.trim()
-        clearNeural()
+        applyMemoryTrim(com.involta.voice.memory.MemoryTrim.onLowMemory())
+    }
+
+    private fun applyMemoryTrim(action: com.involta.voice.memory.MemoryTrim.Action) {
+        if (action.unloadFixer) {
+            neural.trim()
+            clearNeural()
+        }
+        if (action.unloadVoice) {
+            RuDictationState.peek()?.engine?.unloadInBackground()
+        }
     }
 
     // ---- нейросеть исправления ошибок (SAGE) ----

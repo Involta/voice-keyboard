@@ -70,6 +70,15 @@
     <string name="wizard_done_title">Всё готово</string>
     <string name="wizard_done_text">Клавиатура включена, модели загружены.</string>
     <string name="wizard_done_button">Открыть настройки</string>
+    <string name="wizard_voice_check_title">Проверка голоса</string>
+    <string name="wizard_voice_check_hint">Нажмите кнопку и скажите пару слов, чтобы убедиться, что диктовка работает.</string>
+    <string name="wizard_voice_check_no_mic">Чтобы проверить диктовку, нужно разрешение на микрофон.</string>
+    <string name="wizard_voice_check_start">Проверить голос</string>
+    <string name="wizard_voice_check_stop">Остановить</string>
+    <string name="wizard_voice_check_again">Проверить ещё раз</string>
+    <string name="wizard_voice_check_loading">Загрузка модели… можно говорить</string>
+    <string name="wizard_voice_check_listening">Слушаю…</string>
+    <string name="wizard_voice_check_empty">Речь не распознана. Попробуйте ещё раз.</string>
     <!-- Экран диктовки -->
     <string name="dictation_speak">Говорите…</string>
     <string name="dictation_loading">Загрузка модели… говорите, звук не потеряется</string>

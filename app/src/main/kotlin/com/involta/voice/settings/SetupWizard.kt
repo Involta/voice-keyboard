@@ -5,6 +5,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +29,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +45,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -47,8 +53,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.involta.voice.dictation.RuDictation
+import com.involta.voice.dictation.RuDictationListener
+import com.involta.voice.dictation.RuDictationState
+import com.involta.voice.dictation.RuDraftText
 import com.involta.voice.setup.SetupFlow
 import com.involta.voice.setup.SetupStep
+import com.involta.voice.setup.SetupVoiceCheck
+import com.involta.voice.setup.SetupVoiceCheck.State
+import com.involta.voice.setup.SetupVoiceCheck.active
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Действия кнопок мастера. */
 internal class SetupActions(
@@ -67,7 +86,13 @@ internal class SetupActions(
  * внизу — одна большая кнопка.
  */
 @Composable
-internal fun SetupWizard(step: SetupStep, segments: List<Float>, files: SetupFiles, actions: SetupActions) {
+internal fun SetupWizard(
+    step: SetupStep,
+    segments: List<Float>,
+    files: SetupFiles,
+    micGranted: Boolean,
+    actions: SetupActions,
+) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -85,9 +110,9 @@ internal fun SetupWizard(step: SetupStep, segments: List<Float>, files: SetupFil
             Text("Involta Voice Keyboard", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.onSurface)
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
-            Spacer(Modifier.height(56.dp))
-            StepIcon(step, Modifier.size(150.dp).align(Alignment.CenterHorizontally))
-            Spacer(Modifier.height(48.dp))
+            Spacer(Modifier.height(if (step == SetupStep.DONE) 28.dp else 56.dp))
+            StepIcon(step, Modifier.size(if (step == SetupStep.DONE) 110.dp else 150.dp).align(Alignment.CenterHorizontally))
+            Spacer(Modifier.height(if (step == SetupStep.DONE) 24.dp else 48.dp))
             when (step) {
                 SetupStep.ENABLE -> {
                     Title(stringResource(R.string.wizard_enable_title), center = true)
@@ -105,6 +130,8 @@ internal fun SetupWizard(step: SetupStep, segments: List<Float>, files: SetupFil
                 SetupStep.DONE -> {
                     Title(stringResource(R.string.wizard_done_title), center = true)
                     Body(buildAnnotatedString { append(stringResource(R.string.wizard_done_text)) }, center = true)
+                    Spacer(Modifier.height(24.dp))
+                    VoiceCheckCard(micGranted = micGranted, onRequestMic = actions.mic)
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -129,6 +156,195 @@ internal fun SetupWizard(step: SetupStep, segments: List<Float>, files: SetupFil
                 SetupStep.DONE -> Primary(stringResource(R.string.wizard_done_button), actions.finish)
             }
         }
+    }
+}
+
+/** Быстрая проверка микрофона и распознавания речи на финальном шаге мастера. */
+@Composable
+private fun VoiceCheckCard(micGranted: Boolean, onRequestMic: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var state by remember { mutableStateOf<State>(State.Idle) }
+    var activeDictation by remember { mutableStateOf<RuDictation?>(null) }
+    var generation by remember { mutableStateOf(0) }
+
+    fun cancelDictation() {
+        generation++
+        activeDictation?.cancel()
+        activeDictation = null
+        state = SetupVoiceCheck.onCancel()
+    }
+
+    fun startDictation() {
+        if (!micGranted) {
+            onRequestMic()
+            return
+        }
+        if (state.active) return
+        val token = ++generation
+        state = SetupVoiceCheck.onStart(micGranted = true)
+        val appContext = context.applicationContext
+        scope.launch {
+            val engine = withContext(Dispatchers.IO) { RuDictationState.get(appContext).engine }
+            if (token != generation) return@launch
+            val dictation = RuDictation(
+                context = appContext,
+                engine = engine,
+                scope = scope,
+                listener = object : RuDictationListener {
+                    override fun onLoading(loading: Boolean) {
+                        if (token == generation) state = SetupVoiceCheck.onLoading(state, loading)
+                    }
+
+                    override fun onLevel(level: Float) {
+                        if (token == generation) state = SetupVoiceCheck.onLevel(state, level)
+                    }
+
+                    override fun onPartial(text: RuDraftText) {
+                        if (token == generation) state = SetupVoiceCheck.onPartial(state, text.full)
+                    }
+
+                    override fun onFinal(text: RuDraftText) {
+                        if (token != generation) return
+                        activeDictation = null
+                        state = SetupVoiceCheck.onFinal(state, text.full)
+                    }
+
+                    override fun onError(message: String) {
+                        if (token != generation) return
+                        activeDictation = null
+                        state = SetupVoiceCheck.onError(message)
+                    }
+                },
+                shown = { lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) },
+            )
+            activeDictation = dictation
+            dictation.start()
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE && (state.active || activeDictation != null)) {
+                cancelDictation()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            generation++
+            activeDictation?.cancel()
+            activeDictation = null
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, c.outlineVariant, RoundedCornerShape(16.dp))
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = stringResource(R.string.wizard_voice_check_title),
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = c.onSurface,
+        )
+        Spacer(Modifier.height(8.dp))
+        when (val s = state) {
+            State.Idle -> {
+                Text(
+                    text = stringResource(
+                        if (micGranted) R.string.wizard_voice_check_hint else R.string.wizard_voice_check_no_mic,
+                    ),
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = c.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            is State.Loading -> {
+                LevelBar(s.level)
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = stringResource(R.string.wizard_voice_check_loading),
+                    fontSize = 14.sp,
+                    color = c.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            is State.Listening -> {
+                LevelBar(s.level)
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = s.text.ifEmpty { stringResource(R.string.wizard_voice_check_listening) },
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp,
+                    color = if (s.text.isEmpty()) c.onSurfaceVariant else c.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            is State.Result -> {
+                Text(
+                    text = s.text.ifEmpty { stringResource(R.string.wizard_voice_check_empty) },
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp,
+                    color = if (s.text.isEmpty()) c.onSurfaceVariant else c.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            is State.Error -> {
+                Text(
+                    text = s.message,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = c.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        when {
+            !micGranted -> Ghost(stringResource(R.string.wizard_mic_button), onRequestMic)
+            state.active -> Ghost(stringResource(R.string.wizard_voice_check_stop)) {
+                activeDictation?.stop()
+            }
+            state is State.Result -> Ghost(stringResource(R.string.wizard_voice_check_again)) {
+                startDictation()
+            }
+            state is State.Error -> Ghost(stringResource(R.string.retry)) {
+                startDictation()
+            }
+            else -> Ghost(stringResource(R.string.wizard_voice_check_start)) {
+                startDictation()
+            }
+        }
+    }
+}
+
+@Composable
+private fun LevelBar(level: Float) {
+    val c = MaterialTheme.colorScheme
+    val clamped = level.coerceIn(0.06f, 1f)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(5.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(c.surfaceVariant),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(clamped)
+                .clip(RoundedCornerShape(3.dp))
+                .background(c.onSurface),
+        )
     }
 }
 
