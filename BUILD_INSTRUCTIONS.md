@@ -3,7 +3,7 @@
 ## Requirements
 
 - Ubuntu 26.04 x86_64.
-- RAM: 2 GB or more.
+- RAM: 6 GB or more (8 GB recommended).
 - Free disk space: 25 GB or more.
 
 ## Build
@@ -13,6 +13,9 @@ git clone https://github.com/Involta/voice-keyboard.git
 cd voice-keyboard
 ./build.sh
 ```
+
+On the first run the script shows the Android SDK licenses: read them and answer `y` to accept.
+The first build takes about 1 hour 25 minutes on 4 CPU cores.
 
 ## Output
 

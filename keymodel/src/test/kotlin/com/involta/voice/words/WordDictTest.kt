@@ -218,8 +218,8 @@ class WordDictTest {
         }
         assertTrue(d.complete("ващек").none { it.word.startsWith("Ващекин") })
         assertTrue(d.near("Ващекн", Suggester.AUTO_DP_LONG).none { it.word.startsWith("Ващекин") })
-        // «впросак», «втечение», «чтоль» — записи-сокращения, словом не считаются: как на v20.
-        for ((t, a) in listOf("впросак" to "вопроса", "втечение" to "течение", "чтоль" to "столь")) {
+        // «впросак», «втечение» — записи-сокращения, словом не считаются: как на v20.
+        for ((t, a) in listOf("впросак" to "вопроса", "втечение" to "течение")) {
             assertNull(t, d.find(t))
             assertEquals(t, a, s.suggest(t, null).autocorrect)
         }

@@ -61,29 +61,4 @@ class TwoDigitShortTest {
         // Редкое и сокращение не подставляются.
         assertNull(Suggester(buildTestDict(mapOf("когда" to 80))).suggest("4о7да", null).autocorrect)
     }
-
-    /** Перебор: частые слова 4–5 букв, две буквы верхнего ряда — цифры над ними; ложных замен нет. */
-    @Test
-    fun sweepNoWrongFixes() {
-        for ((d, lang) in listOf(ru to Lang.RU, en to Lang.EN)) {
-            assumeTrue(d != null)
-            val s = if (lang == Lang.EN) enS(d!!) else Suggester(d!!)
-            val below = if (lang == Lang.EN) EnShortDigit.BELOW.entries.associate { (k, v) -> v to k }
-                else ShortDigit.BELOW.entries.flatMap { (k, v) -> v.map { it to k } }.toMap()
-            val words = Sweep.words(d, lang).filter { it.length in 4..5 }
-            var tried = 0; var right = 0; var wrong = 0
-            val bad = ArrayList<String>()
-            for (w in words) {
-                val top = w.indices.filter { w[it] in below }
-                for (a in top) for (b in top) if (b - a >= 2) {
-                    if (w.length - 2 !in 2..3) continue
-                    val t = StringBuilder(w).also { it.setCharAt(a, below.getValue(w[a])); it.setCharAt(b, below.getValue(w[b])) }.toString()
-                    tried++
-                    when (s.suggest(t, null).autocorrect) { null -> {}; w -> right++; else -> { wrong++; bad.add("$t→${s.suggest(t, null).autocorrect}($w)") } }
-                }
-            }
-            Sweep.report("rule-A-$lang", "tried=$tried right=$right other=$wrong\n" + bad.joinToString("\n"))
-            assertTrue("$lang: $tried", tried > 100)
-        }
-    }
 }

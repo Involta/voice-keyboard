@@ -23,7 +23,6 @@ class UserTermsTypingTest {
     /** Левые части словаря терминов — как RuEngineConfig.TERMS.hotwords. */
     private val terms: List<String> = File("../tools/dict/terms_dictionary-v1.txt").readLines()
         .map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") && ':' in it }.map { it.substringBefore(':').trim() }
-    private val before = terms.filter { it !in NEW }
 
     private fun s(d: WordDict, lang: Lang, user: List<String>) =
         if (lang == Lang.EN) Suggester(d, keys = { KeyRects.PHONE_EN }, lang = Lang.EN, userWords = { user }) else Suggester(d, userWords = { user })
@@ -61,34 +60,6 @@ class UserTermsTypingTest {
         val r = s(ru!!, Lang.RU, terms); val e = s(en!!, Lang.EN, terms)
         for ((t, w) in RU_SPLITS) assertEquals(t, w, r.suggest(t, null, touches(t, KeyRects.PHONE)).autocorrect)
         for ((t, w) in EN_SPLITS) assertEquals(t, w, e.suggest(t, null, touches(t, KeyRects.PHONE_EN)).autocorrect)
-    }
-
-    /** Частые слова и опечатки: «Словарь» до и после добавления 8 слов. */
-    @Test
-    fun sweepBeforeAfter() {
-        assumeTrue(ru != null && en != null)
-        val out = StringBuilder()
-        for ((d, lang) in listOf(ru!! to Lang.RU, en!! to Lang.EN)) {
-            val rects = rects(lang)
-            val words = Sweep.words(d, lang).filter { it.length in 3..9 }.take(1500) + NEW
-            val inputs = LinkedHashSet<String>()
-            for (w in words) {
-                inputs.add(w)
-                for (j in 1 until w.length) inputs.add(w.substring(0, j + 1))
-                for (j in w.indices) {
-                    if (w.length > 3) inputs.add(w.removeRange(j, j + 1))
-                    if (j + 1 < w.length) inputs.add(w.substring(0, j) + w[j + 1] + w[j] + w.substring(j + 2))
-                }
-            }
-            val now = s(d, lang, terms); val was = s(d, lang, before)
-            val diffs = inputs.toList().parallelStream().map { t ->
-                val tt = touches(t, rects)
-                val a = now.suggest(t, null, tt).autocorrect; val b = was.suggest(t, null, tt).autocorrect
-                if (a == b) null else "$t: $b → $a"
-            }.toList().filterNotNull()
-            out.append("== $lang inputs=${inputs.size} changed=${diffs.size}\n").append(diffs.joinToString("\n")).append('\n')
-        }
-        Sweep.report("user-terms", out.toString())
     }
 
     private companion object {

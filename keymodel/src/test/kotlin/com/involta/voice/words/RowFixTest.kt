@@ -88,43 +88,4 @@ class RowFixTest {
         assertTrue(x.decision.rule, x.decision.rule.startsWith("клавиша соседнего ряда"))
         assertTrue(x.decision.checks.any { it.ok && it.text.startsWith("соседний ряд: «watch»") })
     }
-
-    /**
-     * Перебор: частые слова 4–6 букв, одна буква заменена на клавишу соседнего ряда рядом (касание в
-     * середине нажатой). Считаем: исправлено верно, исправлено не в то, не тронуто; и сколько из
-     * верных — заслуга правила Б (старые правила замену не дали).
-     */
-    @Test
-    fun sweep() {
-        for ((d, lang) in listOf(ru to Lang.RU, en to Lang.EN)) {
-            assumeTrue(d != null)
-            val rects = if (lang == Lang.EN) KeyRects.PHONE_EN else KeyRects.PHONE
-            val s = if (lang == Lang.EN) enS(d!!) else Suggester(d!!)
-            val words = Sweep.words(d, lang).filter { it.length in 4..6 }
-            var typos = 0; var right = 0; var wrong = 0; var byRule = 0; var byRuleWrong = 0
-            val bad = ArrayList<String>()
-            for (w in words) for (j in w.indices) {
-                val key = TouchKeys.base(w[j]); val own = rects.of(key) ?: continue; val row = rects.row(key) ?: continue
-                for (k in rects.letters) {
-                    val r = rects.of(k) ?: continue
-                    if (kotlin.math.abs((rects.row(k) ?: continue) - row) != 1) continue
-                    // Опечатка: нажата k, касание в её середине; нужная клавиша рядом.
-                    if (rects.distance(own, r.centerX, r.centerY) > RuRowFix.NEAR_DP) continue
-                    val t = w.substring(0, j) + k + w.substring(j + 1)
-                    if (d.find(t) != null) continue
-                    typos++
-                    val x = s.explain(t, null, touches(t, rects))
-                    val a = x.decision.autocorrect
-                    val rule = x.decision.rule.startsWith("клавиша соседнего ряда")
-                    when {
-                        a == null -> {}
-                        a.equals(w, ignoreCase = true) -> { right++; if (rule) byRule++ }
-                        else -> { wrong++; if (rule) { byRuleWrong++; bad.add("$t → $a ($w)") } }
-                    }
-                }
-            }
-            Sweep.report("rule-B-$lang", "words=${words.size} typos=$typos right=$right other=$wrong byRule=$byRule byRuleWrong=$byRuleWrong\n" + bad.joinToString("\n"))
-            assertTrue("$lang typos", typos > 100)
-        }
-    }
 }

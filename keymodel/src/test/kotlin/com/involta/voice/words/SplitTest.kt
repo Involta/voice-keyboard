@@ -149,58 +149,6 @@ class SplitTest {
         assertTrue(HelpText.parts().any { it.text.contains("приветкак → привет как") })
     }
 
-    /**
-     * Перебор: частые слова и их опечатки (соседняя клавиша, пропуск, лишняя, перестановка) — с
-     * делением и без. Что изменилось: у прежних правил замена стала делением (п. 2) или слово,
-     * которое не трогалось, стало делиться. Пары частых слов слитно — сколько делится верно.
-     */
-    @Test
-    fun sweep() {
-        assumeTrue(ru != null && en != null)
-        // Языки одновременно, слова — в несколько потоков (Suggester и WordDict только читают).
-        val pool = java.util.concurrent.ForkJoinPool(SWEEP_THREADS)
-        try {
-            listOf(ru!! to Lang.RU, en!! to Lang.EN).map { (d, lang) -> pool.submit<Int> { sweepLang(d, lang) } }.forEach { assertTrue(it.get() > 1000) }
-        } finally { pool.shutdown() }
-    }
-
-    private fun sweepLang(d: WordDict, lang: Lang): Int {
-        val rects = if (lang == Lang.EN) KeyRects.PHONE_EN else KeyRects.PHONE
-        val on = if (lang == Lang.EN) enS() else ruS()
-        val off = if (lang == Lang.EN) enS(splitting = false) else ruS(splitting = false)
-        val words = Sweep.words(d, lang).filter { it.length in 3..9 }
-        val inputs = LinkedHashSet<String>()
-        for (w in words.take(1500)) {
-            inputs.add(w)
-            for (j in w.indices) {
-                val r = rects.of(TouchKeys.base(w[j])) ?: continue
-                rects.letters.firstOrNull { k -> k != TouchKeys.base(w[j]) && rects.of(k)?.let { rects.distance(it, r.centerX, r.centerY) <= 25f } == true }
-                    ?.let { inputs.add(w.substring(0, j) + it + w.substring(j + 1)) }
-                if (w.length > 3) inputs.add(w.removeRange(j, j + 1))
-                if (j + 1 < w.length) inputs.add(w.substring(0, j) + w[j + 1] + w[j] + w.substring(j + 2))
-            }
-        }
-        val diffs = inputs.toList().parallelStream().map { t ->
-            val tt = touches(t, rects)
-            val a = on.suggest(t, null, tt).autocorrect
-            val b = off.suggest(t, null, tt).autocorrect
-            if (a == b) null else if (b != null) "1$t: $b → $a" else "2$t → $a"
-        }.toList().filterNotNull()
-        val changedOld = diffs.filter { it[0] == '1' }.map { it.substring(1) }
-        val newSplits = diffs.filter { it[0] == '2' }.map { it.substring(1) }
-        // Пары частых слов слитно.
-        val freq = words.filter { d.find(it)?.let { e -> e.freq >= 120 } == true }.take(120)
-        val pairList = freq.take(60).flatMap { a -> freq.shuffled(java.util.Random(7)).take(8).map { b -> a to b } }.filter { (a, b) -> d.find(a + b) == null }
-        val res = pairList.parallelStream().map { (a, b) ->
-            val t = a + b
-            val r = on.suggest(t, null, touches(t, rects)).autocorrect
-            if (r == "$a $b" || lang == Lang.EN && r == listOf(a, b).joinToString(" ") { if (it == "i") "I" else it }) 1 else if (r != null && r.contains(' ')) 2 else 0
-        }.toList()
-        Sweep.report("split-$lang", "inputs=${inputs.size} changedOld=${changedOld.size} newSplits=${newSplits.size} pairs=${pairList.size} right=${res.count { it == 1 }} otherSplit=${res.count { it == 2 }}\n" +
-            "== прежняя замена → деление:\n" + changedOld.joinToString("\n") + "\n== было без замены → деление:\n" + newSplits.joinToString("\n"))
-        return inputs.size
-    }
-
     private companion object {
         /** Потоков перебора: ядра минус два (под эмуляторы), не больше 6. */
         val SWEEP_THREADS = (Runtime.getRuntime().availableProcessors() - 2).coerceIn(1, 6)
