@@ -306,6 +306,8 @@ dependencies {
     implementation(project(":gigaam-stream"))
     // ONNX Runtime (MIT): SAGE и голосовой ввод (sherpa-onnx), один libonnxruntime.so в APK.
     implementation("com.involta.onnxruntime:onnxruntime-android:$ortVersion")
+    // Inline-подсказки автозаполнения (стиль плашек и версии UI, issue #10).
+    implementation("androidx.autofill:autofill:1.1.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.1")

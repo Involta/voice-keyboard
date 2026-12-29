@@ -42,6 +42,8 @@ import java.text.BreakIterator
  */
 class VoiceIme : InputMethodService(), KeySink {
     private var frame: KeyboardFrame? = null
+    /** Полоса inline-подсказок автозаполнения (Android 11+, issue #10). */
+    private var inlineRow: InlineSuggestionsRow? = null
     private val latch = ShiftLatch()
     private var sheet = Sheet.LETTERS
     private var lang = Lang.RU
@@ -157,7 +159,8 @@ class VoiceIme : InputMethodService(), KeySink {
         val toolbar = ToolbarView(this, { pick(it) }, { pasteClip() },
             { dir -> swipe(if (dir < 0) com.involta.voice.keys.Swipe.LEFT else com.involta.voice.keys.Swipe.RIGHT) },
             onFix = { applyNeuralFix() })
-        val f = KeyboardFrame(this, toolbar, pad)
+        val inline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) InlineSuggestionsRow(this).also { inlineRow = it } else null
+        val f = KeyboardFrame(this, toolbar, pad, inline)
         fullWidthWindow()
         debugView = null
         f.setPalette(palette())
@@ -192,6 +195,22 @@ class VoiceIme : InputMethodService(), KeySink {
     override fun onEvaluateInputViewShown(): Boolean {
         super.onEvaluateInputViewShown()
         return true
+    }
+
+    /**
+     * Inline-подсказки автозаполнения (Android 11+, issue #10): сервис автозаполнения спрашивает,
+     * какие ячейки клавиатура готова показать; ответ с плашками придёт в onInlineSuggestionsResponse.
+     */
+    override fun onCreateInlineSuggestionsRequest(uiExtras: android.os.Bundle): android.view.inputmethod.InlineSuggestionsRequest? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return runCatching { InlineAutofill.request(this, uiExtras, palette()) }.getOrNull()
+    }
+
+    override fun onInlineSuggestionsResponse(response: android.view.inputmethod.InlineSuggestionsResponse): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        val s = response.inlineSuggestions
+        inlineRow?.show(s)
+        return s.isNotEmpty()
     }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
@@ -230,6 +249,7 @@ class VoiceIme : InputMethodService(), KeySink {
         enter = EnterRule.of(info.imeOptions, info.inputType)
         if (!restarting) {
             // Другое поле: касания и разбор прошлого слова к нему не относятся.
+            inlineRow?.clear()
             touchesOf.values.forEach { it.reset() }
             lastFinished = null
             lastEntry = null
@@ -264,6 +284,7 @@ class VoiceIme : InputMethodService(), KeySink {
         clearNeural()
         frame?.suggestions = null
         frame?.clip = null
+        inlineRow?.clear()
         // Замену последнего слова больше не отменят — в лог; и она подтверждена для обучения.
         SuggestLogStore.flush(this)
         learn { end() }

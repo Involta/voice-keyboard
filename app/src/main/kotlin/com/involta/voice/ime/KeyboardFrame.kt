@@ -14,7 +14,7 @@ import android.widget.LinearLayout
  * навигации, тем же цветом.
  */
 @SuppressLint("ViewConstructor")
-class KeyboardFrame(context: Context, val toolbar: ToolbarView, val pad: KeyPadView) : LinearLayout(context) {
+class KeyboardFrame(context: Context, val toolbar: ToolbarView, val pad: KeyPadView, inline: View? = null) : LinearLayout(context) {
     private val content = FrameLayout(context)
     private var panel: View? = null
     private val shape = android.graphics.drawable.GradientDrawable()
@@ -22,6 +22,8 @@ class KeyboardFrame(context: Context, val toolbar: ToolbarView, val pad: KeyPadV
     init {
         orientation = VERTICAL
         background = shape
+        // Полоса inline-подсказок автозаполнения (issue #10) — над клавишами; пустая не видна.
+        inline?.let { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)) }
         addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         content.addView(pad, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
