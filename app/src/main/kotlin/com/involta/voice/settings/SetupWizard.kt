@@ -25,10 +25,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,6 +108,10 @@ internal fun SetupWizard(step: SetupStep, segments: List<Float>, files: SetupFil
                 SetupStep.DONE -> {
                     Title(stringResource(R.string.wizard_done_title), center = true)
                     Body(buildAnnotatedString { append(stringResource(R.string.wizard_done_text)) }, center = true)
+                    Spacer(Modifier.height(24.dp))
+                    // Проверка голосового ввода сразу после загрузки (issue #7): надиктовать фразу
+                    // в поле и увидеть распознанный текст — то же поле «Проверка», что в настройках.
+                    Probe()
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -130,6 +137,18 @@ internal fun SetupWizard(step: SetupStep, segments: List<Float>, files: SetupFil
             }
         }
     }
+}
+
+/** Поле «Проверка» на последнем шаге: надиктовать фразу и увидеть распознанный текст. */
+@Composable
+private fun Probe() {
+    val c = MaterialTheme.colorScheme
+    var probe by remember { mutableStateOf("") }
+    Text(stringResource(R.string.settings_probe), Modifier.fillMaxWidth(), fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold, color = c.onSurface)
+    Spacer(Modifier.height(6.dp))
+    OutlinedTextField(probe, { probe = it }, Modifier.fillMaxWidth(),
+        placeholder = { Text(stringResource(R.string.wizard_probe_hint), fontSize = 14.sp) })
 }
 
 /** Шаг 4: один общий прогресс на все файлы. */
