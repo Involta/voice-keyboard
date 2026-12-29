@@ -133,6 +133,23 @@ class KeyboardFrame(context: Context, val toolbar: ToolbarView, val pad: KeyPadV
     }
 
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        applyInsets(insets)
+        return insets
+    }
+
+    /**
+     * Отступы под полосу навигации — сразу, не дожидаясь onApplyWindowInsets: после скрытия и
+     * поворота экрана первый замер окна проходит раньше, чем приходят insets, и окно остаётся
+     * высотой без отступа (issue #11).
+     */
+    fun syncWindowInsets() {
+        val insets = rootWindowInsets ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { context.getSystemService(android.view.WindowManager::class.java)?.currentWindowMetrics?.windowInsets }.getOrNull()
+        } else null
+        if (insets != null) applyInsets(insets)
+    }
+
+    private fun applyInsets(insets: WindowInsets) {
         // Окно клавиатуры доходит до низа экрана: всё — над полосой навигации. Вырез камеры не
         // учитывается: клавиатура — на всю ширину экрана. Сбоку отступ только под полосу
         // навигации с кнопками, если система поставила её сбоку (в альбомной).
@@ -144,6 +161,5 @@ class KeyboardFrame(context: Context, val toolbar: ToolbarView, val pad: KeyPadV
         val right = nav?.right ?: 0
         if (paddingBottom != bottom || paddingLeft != left || paddingRight != right) setPadding(left, 0, right, bottom)
         pad.bottomInset = bottom.toFloat()
-        return insets
     }
 }

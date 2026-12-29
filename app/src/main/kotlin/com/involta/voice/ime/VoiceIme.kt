@@ -209,6 +209,9 @@ class VoiceIme : InputMethodService(), KeySink {
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         // Повернули экран: режим выреза — по новой ориентации.
         fullWidthWindow()
+        // После скрытия и поворота экрана первый замер окна идёт раньше, чем приходят insets:
+        // полоса навигации снизу уже известна окну — применить её сразу (issue #11).
+        frame?.syncWindowInsets()
         super.onStartInputView(info, restarting)
         editor = info
         cursor = if (info.initialSelStart >= 0 && info.initialSelStart == info.initialSelEnd) info.initialSelStart else -1
