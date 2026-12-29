@@ -93,6 +93,7 @@ class VoiceIme : InputMethodService(), KeySink {
     private val prefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         lang = prefs.current
         frame?.setPalette(palette())
+        applyNavBarAppearance(palette())
         render()
     }
 
@@ -164,6 +165,7 @@ class VoiceIme : InputMethodService(), KeySink {
         fullWidthWindow()
         debugView = null
         f.setPalette(palette())
+        applyNavBarAppearance(palette())
         frame = f
         render()
         return f
@@ -189,6 +191,32 @@ class VoiceIme : InputMethodService(), KeySink {
             else -> WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         if (w.attributes.layoutInDisplayCutoutMode != mode) w.attributes = w.attributes.apply { layoutInDisplayCutoutMode = mode }
+    }
+
+    /**
+     * Кнопки системной навигации на полосе клавиатуры: тёмные на светлой теме, светлые на тёмной.
+     * Окно клавиатуры рисует низ экрана само (edge-to-edge), а систему об этом надо попросить:
+     * иначе в тёмных приложениях (MAX) белые кнопки терялись на белой полосе клавиатуры.
+     */
+    private fun applyNavBarAppearance(p: Palette) {
+        val w = window?.window ?: return
+        // Без системной подложки-скрима: низ экрана под кнопками навигации рисует само окно клавиатуры
+        // (цвет панели), поэтому фон и цвет кнопок совпадают в любой теме и в любом приложении.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { w.isNavigationBarContrastEnforced = false }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val c = w.insetsController ?: return
+            val mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            c.setSystemBarsAppearance(if (p.dark) 0 else mask, mask)
+        } else {
+            @Suppress("DEPRECATION")
+            val v = w.decorView
+            @Suppress("DEPRECATION")
+            val flag = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            @Suppress("DEPRECATION")
+            v.systemUiVisibility = if (p.dark) v.systemUiVisibility and flag.inv() else v.systemUiVisibility or flag
+        }
     }
 
     /** Экранная клавиатура показывается и при подключённой физической (как у большинства клавиатур). */
@@ -261,6 +289,7 @@ class VoiceIme : InputMethodService(), KeySink {
         }
         lang = prefs.current
         frame?.setPalette(palette())
+        applyNavBarAppearance(palette())
         forgetCorrection()
         keepWord = null
         syncLang()
