@@ -30,6 +30,7 @@ class WordHelper(
     private val worker = Handler(thread.looper)
     private val main = Handler(Looper.getMainLooper())
     private val suggesters = ConcurrentHashMap<Lang, Suggester>()
+    private val decoders = ConcurrentHashMap<Lang, com.involta.voice.words.SwipeDecoder>()
     private val opening: MutableSet<Lang> = ConcurrentHashMap.newKeySet()
 
     /** Язык раскладки: подсказки — по его словарю. Смена языка забывает последний итог. */
@@ -39,6 +40,8 @@ class WordHelper(
     private val suggester: Suggester? get() = suggesters[lang]
     /** Номер последнего запроса: устаревшие ответы не показываются. */
     @Volatile private var request = 0
+    /** Номер последнего свайп-ввода: старые итоги не показываются. */
+    @Volatile private var swipeRequest = 0
     /** Последний итог и для какого контекста он посчитан. */
     @Volatile var last: Triple<WordContext, List<Touch?>?, Suggestions>? = null
         private set
@@ -57,7 +60,9 @@ class WordHelper(
                 val buf = com.involta.voice.settings.ModelFiles.map(context, DICTS.getValue(l))
                 // Клавиши — только своей раскладки (пока размер неизвестен — телефон пользователя).
                 val own = { keys.takeIf { it.lang == l } ?: if (l == Lang.EN) KeyRects.PHONE_EN else KeyRects.PHONE }
-                suggesters[l] = Suggester(WordDict(buf), keys = own, learned = { learned(l) }, lang = l, userWords = userWords)
+                val dict = WordDict(buf)
+                suggesters[l] = Suggester(dict, keys = own, learned = { learned(l) }, lang = l, userWords = userWords)
+                decoders[l] = com.involta.voice.words.SwipeDecoder(dict)
                 Log.i(TAG, "dict ${l.tag} opened in ${SystemClock.elapsedRealtime() - t0} ms")
             } catch (e: Exception) {
                 Log.e(TAG, "dict ${l.tag} open failed", e)
@@ -105,8 +110,38 @@ class WordHelper(
         }
     }
 
+    /**
+     * Свайп-ввод: слова к пути [points] (dp от левого верхнего угла поля клавиш) на раскладке
+     * [rects] языка [lang]. Считается в фоне, [show] — на главном, если запрос ещё последний.
+     * Словарь ещё не открыт — пусто.
+     */
+    fun swipe(points: List<com.involta.voice.words.SwipePoint>, lang: Lang, rects: KeyRects, show: (List<com.involta.voice.words.SwipeDecoder.Match>?) -> Unit) {
+        val id = ++swipeRequest
+        if (!decoders.containsKey(lang)) open()
+        val words = userWords()
+        worker.post {
+            // Словарь языка ещё открывается: подождать немного, а не терять свайп.
+            var decoder = decoders[lang]
+            var waited = 0
+            while (decoder == null && opening.contains(lang) && waited < DICT_WAIT_MS) {
+                Thread.sleep(20)
+                waited += 20
+                decoder = decoders[lang]
+            }
+            if (decoder == null) {
+                main.post { if (id == swipeRequest) show(null) }
+                return@post
+            }
+            val t0 = SystemClock.elapsedRealtime()
+            val r = runCatching { decoder.decode(points, rects, words) }.getOrDefault(emptyList())
+            val ms = SystemClock.elapsedRealtime() - t0
+            if (ms > 80) Log.i(TAG, "swipe ${points.size} pts -> ${r.firstOrNull()?.word} (${r.size}) in $ms ms")
+            main.post { if (id == swipeRequest) show(r) }
+        }
+    }
+
     /** Отменить показ ждущих ответов. */
-    fun cancel() { ++request; worker.removeCallbacksAndMessages(TOKEN) }
+    fun cancel() { ++request; ++swipeRequest; worker.removeCallbacksAndMessages(TOKEN) }
 
     fun close() { thread.quitSafely() }
 
@@ -115,5 +150,7 @@ class WordHelper(
         /** Словари подсказок в assets по языкам. */
         val DICTS = mapOf(Lang.RU to "dict/main_ru.dict", Lang.EN to "dict/main_en_us.dict")
         private val TOKEN = Any()
+        /** Сколько ждать открытия словаря, если свайп пришёл сразу после показа клавиатуры, мс. */
+        const val DICT_WAIT_MS = 400L
     }
 }

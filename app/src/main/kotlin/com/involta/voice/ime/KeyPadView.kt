@@ -59,6 +59,14 @@ interface KeySink {
     fun debug() {}
     /** Тап по плашке нейросети ✦ между глобусом и микрофоном (портрет). */
     fun fix() {}
+    /** Тап по плашке «+ слово»: оставить слово как набрано и добавить в «Словарь» (портрет). */
+    fun keepTyped() {}
+    /**
+     * Свайп-ввод: палец провели по буквам без отрыва ([path] — точки пути в dp от левого
+     * верхнего угла поля клавиш). Слово подберёт словарь; слова нет — выполнить [fallback]
+     * (отмена, возврат, скрыть клавиатуру) или ничего.
+     */
+    fun swipeTyped(path: List<com.involta.voice.words.SwipePoint>, fallback: com.involta.voice.keys.Swipe) {}
 }
 
 /**
@@ -96,6 +104,14 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
     var fixWord: String? = null
         set(value) { if (field != value) { field = value; invalidate() } }
 
+    /** Портрет: слово вне словаря — плашка «+ слово» (добавить в «Словарь» и оставить как набрано); null — пусто. */
+    var keepWord: String? = null
+        set(value) { if (field != value) { field = value; invalidate() } }
+
+    /** Портрет: слово только что добавлено в «Словарь» — недолгая отметка «✓ слово» на месте плашки. */
+    var savedWord: String? = null
+        set(value) { if (field != value) { field = value; invalidate() } }
+
     private var grid: Grid? = null
     private var letterCase = LetterCase.LOWER
     private var enterKind = EnterKind.NEW_LINE
@@ -106,8 +122,12 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
     private var slots: List<List<Slot>> = emptyList()
     private var globeSlot: Slot? = null
     private var micSlot: Slot? = null
-    /** Плашка нейросети ✦ (портрет): рамка пересчитывается под слово ([placeFix]). */
+    /** Плашка нейросети ✦ (портрет): рамка пересчитывается под слово ([placePills]). */
     private val fixSlot = Slot(Cell(Tap.Blank), RectF())
+    /** Плашка «+ слово» рядом с ✦ ([placePills]); тап — в «Словарь». */
+    private val keepSlot = Slot(Cell(Tap.Blank), RectF())
+    /** Отметка «✓ слово» после добавления ([placePills]); тап ничего не делает. */
+    private val savedSlot = Slot(Cell(Tap.Blank), RectF())
     /** Верх полосы глобуса и микрофона. */
     private var stripTop = 0f
     /** Низ пустой полосы над рядами листа знаков (0 — полосы нет): касание там ничего не вводит. */
@@ -243,12 +263,39 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
             if (!hidden) drawLabel(canvas, s, keyBox, p)
         }
         drawStrip(canvas, p)
+        drawSwipeTrail(canvas, p)
         drawDebugTouches(canvas)
         if (overlayHost == null) drawChooser(canvas, p)
     }
 
     /** Окно клавиатуры, которое рисует строку долгого нажатия поверх себя ([drawOverlay]). */
     var overlayHost: KeyboardFrame? = null
+
+    private val trail = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    /** След пальца при свайп-вводе: линия по пути от начала до пальца. */
+    private fun drawSwipeTrail(canvas: Canvas, p: Palette) {
+        for (t in pointers.values) {
+            val path = t.path ?: continue
+            if (path.size < 2) continue
+            trail.color = p.accent
+            trail.alpha = 170
+            trail.strokeWidth = 4.5f * dp
+            var px = path[0].x * dp
+            var py = path[0].y * dp
+            for (i in 1 until path.size) {
+                val nx = path[i].x * dp
+                val ny = path[i].y * dp
+                canvas.drawLine(px, py, nx, ny, trail)
+                px = nx
+                py = ny
+            }
+        }
+    }
 
     /** Строка долгого нажатия; [canvas] — в координатах клавиш, рисовать можно и выше них. */
     fun drawOverlay(canvas: Canvas) = drawChooser(canvas, palette)
@@ -309,33 +356,117 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
         color = FIX_TEXT
     }
     private var fixShown: String? = null
+    private var keepShown: String? = null
+    private var savedShown: String? = null
 
-    /** Рамка плашки ✦ по центру между глобусом и микрофоном; false — плашки нет (альбомная — строки нет, 264; или нет слова). */
-    private fun placeFix(): Boolean {
-        val word = fixWord
+    /** Текст плашки, обрезанный многоточием по ширине [maxWidth]; кегль уже выставлен в [fixText]. */
+    private fun ellipsize(text: String, maxWidth: Float): String =
+        android.text.TextUtils.ellipsize(text, android.text.TextPaint(fixText), maxWidth, android.text.TextUtils.TruncateAt.END).toString()
+
+    /**
+     * Плашки в полосе между глобусом и микрофоном (портрет): ✦ — исправление нейросети, «+ слово» —
+     * оставить слово вне словаря и добавить в «Словарь», «✓ слово» — оно добавлено. Одна плашка —
+     * по центру, две — рядом (слева «+ слово», справа ✦); обе ужимаются под место.
+     * false — плашек нет (альбомная — полосы нет, 264; или показывать нечего).
+     */
+    private fun placePills(): Boolean {
         val g = globeSlot
-        if (land != null || word == null || g == null) { fixShown = null; return false }
+        val keep = keepWord
+        val saved = savedWord
+        val fix = fixWord
+        if (land != null || g == null || (keep == null && saved == null && fix == null)) {
+            fixShown = null; keepShown = null; savedShown = null
+            return false
+        }
         val m = metrics
         val h = m.keyHeight * FIX_HEIGHT
-        fixText.textSize = glyphH * com.involta.voice.keys.KeyText.SUGGESTION
+        val base = glyphH * com.involta.voice.keys.KeyText.SUGGESTION
+        val cy = g.box.centerY() + GLOBE_DY * iconScale
+        val top = cy - h / 2f
         val maxW = (m.micCenterX - m.globeCenterX) - 2f * m.iconDiameter
         val padX = h * 0.55f
-        val label = android.text.TextUtils.ellipsize("✦ $word", android.text.TextPaint(fixText), maxW - 2 * padX,
-            android.text.TextUtils.TruncateAt.END).toString()
-        val w = fixText.measureText(label) + 2 * padX
-        val cy = g.box.centerY() + GLOBE_DY * iconScale
-        fixSlot.box.set(width / 2f - w / 2f, cy - h / 2f, width / 2f + w / 2f, cy + h / 2f)
-        fixShown = label
+        val leftLabel = when {
+            keep != null -> KEEP_PREFIX + keep
+            saved != null -> SAVED_PREFIX + saved
+            else -> null
+        }
+        fixText.textSize = base
+        if (leftLabel == null) {
+            val label = ellipsize("✦ $fix", maxW - 2 * padX)
+            val w = fixText.measureText(label) + 2 * padX
+            fixSlot.box.set(width / 2f - w / 2f, top, width / 2f + w / 2f, top + h)
+            fixShown = label; keepShown = null; savedShown = null
+            return true
+        }
+        if (fix == null) {
+            val label = ellipsize(leftLabel, maxW - 2 * padX)
+            val w = fixText.measureText(label) + 2 * padX
+            val box = if (keep == null) savedSlot.box else keepSlot.box
+            box.set(width / 2f - w / 2f, top, width / 2f + w / 2f, top + h)
+            keepShown = if (keep != null) label else null
+            savedShown = if (keep == null) label else null
+            fixShown = null
+            return true
+        }
+        // Две плашки рядом: слева слово (в «Словарь»), справа ✦. Не влезают — слово слева
+        // обрезается (✦ остаётся целым); совсем мало места — обе ужимаются.
+        val rightLabel = "✦ $fix"
+        var size = base
+        var pad = padX
+        var gap = h * 0.22f
+        fun rawW(label: String, sz: Float, pd: Float): Float {
+            fixText.textSize = sz
+            return fixText.measureText(label) + 2 * pd
+        }
+        val w1base = rawW(leftLabel, base, padX)
+        val w2base = rawW(rightLabel, base, padX)
+        var w1 = w1base
+        var w2 = w2base
+        if (w1base + gap + w2base > maxW) {
+            val rest = maxW - gap - w2base
+            if (rest >= maxW * 0.42f) {
+                w1 = rest
+            } else {
+                val k = maxW / (w1base + gap + w2base)
+                size = base * k; pad = padX * k; gap *= k
+                w1 = rawW(leftLabel, size, pad); w2 = rawW(rightLabel, size, pad)
+            }
+        }
+        val total = w1 + gap + w2
+        val left = (width - total) / 2f
+        fixText.textSize = size
+        keepShown = ellipsize(leftLabel, (w1 - 2 * pad).coerceAtLeast(1f))
+        savedShown = null
+        fixShown = ellipsize(rightLabel, (w2 - 2 * pad).coerceAtLeast(1f))
+        keepSlot.box.set(left, top, left + w1, top + h)
+        fixSlot.box.set(left + w1 + gap, top, left + total, top + h)
         return true
     }
 
     /** Глобус и микрофон под клавишами: серые контуры; нажатый — с круглой подложкой. */
     private fun drawStrip(canvas: Canvas, p: Palette) {
-        if (placeFix()) {
-            val b = fixSlot.box
-            fill.color = if (pointers.values.any { it.slot === fixSlot }) FIX_PRESSED else FIX_BG
-            canvas.drawRoundRect(b, b.height() / 2f, b.height() / 2f, fill)
-            canvas.drawText(fixShown ?: "", b.centerX(), b.centerY() - (fixText.descent() + fixText.ascent()) / 2f, fixText)
+        if (placePills()) {
+            keepShown?.let { label ->
+                val b = keepSlot.box
+                fill.color = if (pointers.values.any { it.slot === keepSlot }) p.keyPressed else p.key
+                canvas.drawRoundRect(b, b.height() / 2f, b.height() / 2f, fill)
+                fixText.color = p.label
+                canvas.drawText(label, b.centerX(), b.centerY() - (fixText.descent() + fixText.ascent()) / 2f, fixText)
+            }
+            savedShown?.let { label ->
+                val b = savedSlot.box
+                fill.color = p.key
+                canvas.drawRoundRect(b, b.height() / 2f, b.height() / 2f, fill)
+                fixText.color = p.label
+                canvas.drawText(label, b.centerX(), b.centerY() - (fixText.descent() + fixText.ascent()) / 2f, fixText)
+            }
+            fixShown?.let { label ->
+                val b = fixSlot.box
+                fill.color = if (pointers.values.any { it.slot === fixSlot }) FIX_PRESSED else FIX_BG
+                canvas.drawRoundRect(b, b.height() / 2f, b.height() / 2f, fill)
+                fixText.color = FIX_TEXT
+                canvas.drawText(label, b.centerX(), b.centerY() - (fixText.descent() + fixText.ascent()) / 2f, fixText)
+            }
         }
         for (s in listOfNotNull(globeSlot, micSlot.takeIf { micVisible })) {
             val b = s.box
@@ -528,6 +659,10 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
         /** Нажат переключатель листа: палец может провести на знак нового листа ([hover]). */
         var slideFrom: Sheet? = null
         var hover: Slot? = null
+        /** Свайп-ввод с буквы: путь пальца (dp от левого верхнего угла поля); null — не с буквы. */
+        var path: ArrayList<com.involta.voice.words.SwipePoint>? = null
+        /** Палец ушёл на другую букву — это свайп по буквам, а не нажатие. */
+        var crossed = false
     }
 
     private val pointers = HashMap<Int, Touch>()
@@ -575,8 +710,15 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
                 val i = ev.actionIndex
                 val slot = slotAt(ev.getX(i), ev.getY(i)) ?: return true
                 // Быстрый набор: следующий палец нажал — предыдущая буква вводится сразу.
-                for (t in pointers.values) if (!t.done && t.slot.cell.tap is Tap.Type) { t.done = true; release(t) }
+                for (t in pointers.values) if (!t.done && t.slot.cell.tap is Tap.Type) {
+                    t.done = true
+                    if (t.path == null || !t.crossed) release(t)
+                }
                 val t = Touch(slot, ev.getX(i), ev.getY(i))
+                val tap = slot.cell.tap
+                if (grid?.sheet == Sheet.LETTERS && tap is Tap.Type && tap.text.length == 1 && tap.text[0].isLetter()) {
+                    t.path = ArrayList<com.involta.voice.words.SwipePoint>().also { it.add(swipePoint(ev.getX(i), ev.getY(i), ev.eventTime)) }
+                }
                 pointers[ev.getPointerId(i)] = t
                 press(t, ev.getX(i))
                 invalidate()
@@ -584,6 +726,25 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
             MotionEvent.ACTION_MOVE -> {
                 for (i in 0 until ev.pointerCount) {
                     val t = pointers[ev.getPointerId(i)] ?: continue
+                    if (t.path != null && !t.done) {
+                        // Свайп-ввод: копим путь и следим, ушёл ли палец на другую букву.
+                        val x = ev.getX(i)
+                        val y = ev.getY(i)
+                        addSwipePoint(t, x, y, ev.eventTime)
+                        if (!t.crossed) {
+                            val h = slotAt(x, y)?.cell?.tap as? Tap.Type
+                            if (h != null && h.text.length == 1 && h.text[0].isLetter() && h !== t.slot.cell.tap) {
+                                t.crossed = true
+                            }
+                        }
+                        // Палец повели — долгое нажатие (варианты буквы) уже не срабатывает.
+                        if (t === longPressFor && kotlin.math.abs(x - t.x) + kotlin.math.abs(y - t.y) > HOLD_SLOP_DP * dp) {
+                            timers.removeCallbacks(longPress)
+                            longPressFor = null
+                        }
+                        invalidate()
+                        continue
+                    }
                     t.drag?.let { d ->
                         if (t.done && !d.active) return@let
                         val steps = d.move(ev.getX(i), ev.getY(i) - t.y)
@@ -608,15 +769,25 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                val upX = ev.getX(ev.actionIndex)
+                val upY = ev.getY(ev.actionIndex)
                 val t = pointers.remove(ev.getPointerId(ev.actionIndex))
+                // Свайп-ввод: палец провели по буквам и отпустили — слово подберёт словарь.
+                if (t != null && t.path != null && !t.done) {
+                    addSwipePoint(t, upX, upY, ev.eventTime)
+                    if (t.crossed) {
+                        finishLetterPath(t, upX, upY)
+                        t.done = true
+                    }
+                }
                 // Резкий жест по цифрам может прийти без движений между нажатием и отпусканием — тоже не цифра.
                 val d = t?.drag
                 if (t != null && d != null && !t.done) {
-                    d.move(ev.getX(ev.actionIndex), ev.getY(ev.actionIndex) - t.y)
+                    d.move(upX, upY - t.y)
                     if (d.up()) t.done = true
                 }
                 // Так же и резкий свайп по клавишам: жест, а не буква.
-                if (t != null && t.slideFrom == null) swiped(t, ev.getX(ev.actionIndex), ev.getY(ev.actionIndex))
+                if (t != null && t.slideFrom == null) swiped(t, upX, upY)
                 val c = chooser
                 if (c != null && t === c.touch) {
                     chooser = null
@@ -663,6 +834,32 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
         return true
     }
 
+    private fun swipePoint(x: Float, y: Float, time: Long) = com.involta.voice.words.SwipePoint(x / dp, y / dp, time)
+
+    /** Копит точки пути свайпа: ближе [SWIPE_MIN_DP] — дрожание пальца, не движение. */
+    private fun addSwipePoint(t: Touch, x: Float, y: Float, time: Long) {
+        val path = t.path ?: return
+        val p = swipePoint(x, y, time)
+        val last = path[path.size - 1]
+        val dx = p.x - last.x
+        val dy = p.y - last.y
+        if (dx * dx + dy * dy >= SWIPE_MIN_DP * SWIPE_MIN_DP) path.add(p)
+    }
+
+    /**
+     * Палец отпущен после свайпа по буквам: слово подберёт словарь ([KeySink.swipeTyped]), а если
+     * слова нет — [fallback] (отмена, возврат, скрыть). Вниз за пределы букв — скрыть сразу.
+     */
+    private fun finishLetterPath(t: Touch, x: Float, y: Float) {
+        val path = t.path ?: return
+        val sw = com.involta.voice.keys.PadSwipe.of(x - t.x, y - t.y, dp, t.slot.cell.tap, chooser != null,
+            redo = !t.noRedo && sink.canRedo)
+        val end = slotAt(x, y)?.cell?.tap as? Tap.Type
+        val endLetter = end != null && end.text.length == 1 && end.text[0].isLetter()
+        if (sw == com.involta.voice.keys.Swipe.DOWN && !endLetter) { sink.swipe(sw); return }
+        if (path.size >= 2) sink.swipeTyped(path, sw) else if (sw != com.involta.voice.keys.Swipe.NONE) sink.swipe(sw)
+    }
+
     /** Ближайшая клавиша в ряду под пальцем (отступы ряда тоже ведут к соседней клавише). */
     private fun slotAt(x: Float, y: Float): Slot? {
         if (slots.isEmpty()) return null
@@ -682,8 +879,12 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
             return when {
                 x < m.globeCenterX + width / 6f -> globeSlot
                 x > m.micCenterX - width / 6f && micVisible -> micSlot
-                // Между ними — плашка нейросети ✦ (портрет), если она есть.
-                placeFix() -> fixSlot
+                // Между ними — плашки (портрет): «+ слово» и ✦, если они есть.
+                placePills() -> listOfNotNull(
+                    keepSlot.takeIf { keepShown != null },
+                    savedSlot.takeIf { savedShown != null },
+                    fixSlot.takeIf { fixShown != null },
+                ).firstOrNull { it.box.contains(x, y) }
                 else -> null
             }
         }
@@ -748,7 +949,12 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
             Tap.Enter -> sink.enter()
             Tap.Globe -> sink.globe()
             Tap.Emoji -> sink.emoji()
-            Tap.Blank -> if (t.slot === micSlot) sink.mic() else if (t.slot === fixSlot) sink.fix()
+            Tap.Blank -> when {
+                t.slot === micSlot -> sink.mic()
+                t.slot === fixSlot -> sink.fix()
+                t.slot === keepSlot -> sink.keepTyped()
+                else -> {}
+            }
             else -> {}
         }
     }
@@ -779,6 +985,10 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
         const val SPACE_WORD_GAP_DP = 6f
         /** Плашка нейросети: высота — доля высоты клавиши; цвета — как у плашки в строке подсказок. */
         const val FIX_HEIGHT = com.involta.voice.keys.LandscapeMetrics.FIX_HEIGHT
+        /** Плашка «+ слово»: оставить слово вне словаря и добавить в «Словарь». */
+        const val KEEP_PREFIX = "+ "
+        /** Отметка после добавления в «Словарь». */
+        const val SAVED_PREFIX = "✓ "
         val FIX_BG = 0xFFDCE8FC.toInt()
         val FIX_PRESSED = 0xFFC2D6F7.toInt()
         val FIX_TEXT = 0xFF1A5FD0.toInt()
@@ -787,6 +997,8 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
         const val NARROW_KEY = 95f / 1080f
         /** Подложка строки долгого нажатия вокруг ячеек, dp. */
         const val CHOOSER_PAD = 4f
+        /** Точки пути свайп-ввода чаще этого — дрожание пальца, dp. */
+        const val SWIPE_MIN_DP = 1f
         /** Толщина контура ⇧ без Shift, px при высоте клавиши 119,2 (как у ⌫). */
         /** Толщина контура ⇧ без Shift — по ширине линии на снимках iPhone (у широкой ⇧ толще). */
         const val SHIFT_OUTLINE_NARROW = 3.8f

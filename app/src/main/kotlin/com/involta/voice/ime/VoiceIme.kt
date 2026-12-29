@@ -72,6 +72,12 @@ class VoiceIme : InputMethodService(), KeySink {
     private var keepWord: String?
         get() = journal.kept
         set(value) { journal.kept = value }
+    /** Номер последнего свайп-ввода: если после свайпа что-то набрали, ответ словаря уже не нужен. */
+    private var swipeSeq = 0
+    /** До какого времени после свайп-ввода не запускать нейросеть (её подсветка мешает). */
+    private var neuralPauseUntil = 0L
+    /** Пробел после свайпа только что вставлен сам (не явный): знак встанет вплотную к слову. */
+    private var swipeSpace = false
     /** Поле получено, клавиатура в нём ещё не показана; диктовка успела вставить текст — её шаг не сбрасывать. */
     private var beforeView = false
     private var dictatedBeforeView = false
@@ -207,6 +213,8 @@ class VoiceIme : InputMethodService(), KeySink {
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        swipeSeq++
+        swipeSpace = false
         // Повернули экран: режим выреза — по новой ориентации.
         fullWidthWindow()
         super.onStartInputView(info, restarting)
@@ -254,13 +262,17 @@ class VoiceIme : InputMethodService(), KeySink {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        swipeSeq++
+        swipeSpace = false
         super.onFinishInputView(finishingInput)
         latch.reset()
         closePanel()
         words.cancel()
         clearNeural()
+        frame?.typed = null
         frame?.suggestions = null
         frame?.clip = null
+        frame?.pad?.savedWord = null
         // Замену последнего слова больше не отменят — в лог; и она подтверждена для обучения.
         SuggestLogStore.flush(this)
         learn { end() }
@@ -333,6 +345,7 @@ class VoiceIme : InputMethodService(), KeySink {
      */
     private fun checkNeural() {
         val ic = currentInputConnection
+        if (SystemClock.uptimeMillis() < neuralPauseUntil) { clearNeural(); return }
         if (ic == null || cursor < 0 || !neuralAllowed()) { clearNeural(); return }
         val before = ic.getTextBeforeCursor(com.involta.voice.fix.FixText.READ, 0) ?: run { clearNeural(); return }
         val inWord = ic.getTextAfterCursor(1, 0)?.firstOrNull()?.isLetterOrDigit() == true
@@ -525,6 +538,7 @@ class VoiceIme : InputMethodService(), KeySink {
         bar.clip = clipShown()?.let { ClipOffer.preview(it) }
         if (ic == null || !ic.getSelectedText(0).isNullOrEmpty()) {
             words.cancel()
+            bar.typed = null
             bar.suggestions = null
             return
         }
@@ -532,6 +546,7 @@ class VoiceIme : InputMethodService(), KeySink {
         // Лист знаков: слово, набранное на листе букв, пробел и знак исправляют и здесь — подсказка остаётся.
         if (!SuggestionRow.onSheet(sheet, WordContext.of(before).typed) || editor == null || !SuggestionRow.allowed(prefs.suggestions, lang, field())) {
             words.cancel()
+            bar.typed = null
             bar.suggestions = null
             return
         }
@@ -539,6 +554,7 @@ class VoiceIme : InputMethodService(), KeySink {
         // Слово не начато, курсор в начале предложения — слова по умолчанию (как у iPhone).
         if (sheet == Sheet.LETTERS && SuggestionRow.showStart(prefs.suggestions, lang, f, before)) {
             words.cancel()
+            bar.typed = null
             bar.suggestions = SuggestionRow.start(startWords.top(lang))
             return
         }
@@ -546,11 +562,13 @@ class VoiceIme : InputMethodService(), KeySink {
         // Адресная строка: слова — только при наборе слова.
         if (ctx.typed.isEmpty() && !SuggestionRow.wordsBeforeTyping(f)) {
             words.cancel()
+            bar.typed = null
             bar.suggestions = null
             return
         }
         // Слово оставили свайпом влево — плашки автозамены у него нет.
         val keep = keepWord
+        bar.typed = ctx.typed
         words.suggest(ctx, touches.forWord(ctx.typed)) {
             val s = SuggestionRow.forField(it, f)
             // Автокоррекция выключена или слово вернули — пробел не заменяет: ни плашки, ни слова на пробеле.
@@ -569,6 +587,8 @@ class VoiceIme : InputMethodService(), KeySink {
     private fun pasteClip() {
         val text = clipShown() ?: return
         unhighlight()
+        swipeSeq++
+        swipeSpace = false
         clips.dismiss()
         touches.clear()
         forgetCorrection()
@@ -590,6 +610,8 @@ class VoiceIme : InputMethodService(), KeySink {
     /** Тап по подсказке: набранная часть слова заменяется словом и пробелом. */
     private fun pick(word: String) {
         unhighlight()
+        swipeSeq++
+        swipeSpace = false
         val picked = touches.forWord(wordBefore().typed)
         touches.clear()
         val ic = currentInputConnection ?: return
@@ -777,7 +799,172 @@ class VoiceIme : InputMethodService(), KeySink {
     /** Тап по плашке ✦ под клавишами (портрет) — как по ✦ в строке подсказок. */
     override fun fix() = applyNeuralFix()
 
+    /**
+     * Свайп-ввод: палец провели по буквам без отрыва. Словарь подбирает слово в фоне; слово
+     * встаёт с пробелом (как подсказка, в регистре Shift). Слова нет, а путь — ещё и жест
+     * ([fallback]) — выполняем жест: отмену, возврат или скрытие клавиатуры.
+     */
+    override fun swipeTyped(path: List<com.involta.voice.words.SwipePoint>, fallback: com.involta.voice.keys.Swipe) {
+        val f = field()
+        val allowed = editor != null && sheet == Sheet.LETTERS && SuggestionRow.allowed(prefs.suggestions, lang, f) &&
+            !rawField && !f.password && userUnlocked()
+        val rects = if (allowed) swipeRects() else null
+        if (!allowed || rects == null) {
+            if (fallback != com.involta.voice.keys.Swipe.NONE) swipe(fallback)
+            return
+        }
+        val seq = ++swipeSeq
+        val l = lang
+        val len = swipeLength(path)
+        val straight = swipeDeviation(path) <= SWIPE_STRAIGHT_DP
+        words.swipe(path, l, rects) { matches ->
+            if (seq != swipeSeq) return@swipe
+            // Словарь ещё не открывался — ничего не делаем и жест не выполняем.
+            if (matches == null) return@swipe
+            val best = matches.firstOrNull()
+            if (best == null) {
+                if (fallback != com.involta.voice.keys.Swipe.NONE) swipe(fallback)
+                return@swipe
+            }
+            // Путь — ещё и жест (отмена, возврат, скрыть): слово важнее жеста, только если оно
+            // уверенное. Отмена и возврат — прямой короткий рывок вбок; слово — это заметный
+            // путь (как «да» на всю строку) или путь с поворотами.
+            val take = when (fallback) {
+                com.involta.voice.keys.Swipe.NONE -> true
+                com.involta.voice.keys.Swipe.DOWN -> best.cost <= SWIPE_CONFIDENT
+                com.involta.voice.keys.Swipe.RIGHT, com.involta.voice.keys.Swipe.LEFT ->
+                    best.cost <= SWIPE_CONFIDENT && (len >= SWIPE_WORD_LEN || !straight)
+            }
+            if (take) applySwipe(best.word) else swipe(fallback)
+        }
+    }
+
+    /** Насколько путь пальца отклоняется от прямой между концами, dp. */
+    private fun swipeDeviation(path: List<com.involta.voice.words.SwipePoint>): Float {
+        if (path.size < 3) return 0f
+        val a = path.first()
+        val b = path.last()
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        val len2 = dx * dx + dy * dy
+        if (len2 < 0.01f) return 0f
+        var worst = 0f
+        for (i in 1 until path.size - 1) {
+            val p = path[i]
+            val t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / len2).coerceIn(0f, 1f)
+            val ex = p.x - (a.x + t * dx)
+            val ey = p.y - (a.y + t * dy)
+            val d = kotlin.math.sqrt(ex * ex + ey * ey)
+            if (d > worst) worst = d
+        }
+        return worst
+    }
+
+    /** Длина пути пальца по точкам, dp. */
+    private fun swipeLength(path: List<com.involta.voice.words.SwipePoint>): Float {
+        var len = 0f
+        for (i in 1 until path.size) {
+            val dx = path[i].x - path[i - 1].x
+            val dy = path[i].y - path[i - 1].y
+            len += kotlin.math.sqrt(dx * dx + dy * dy)
+        }
+        return len
+    }
+
+    /** Клавиши текущей раскладки в dp (с альбомной, если повернули) — для свайп-ввода. */
+    private fun swipeRects(): com.involta.voice.words.KeyRects? {
+        val p = frame?.pad ?: return null
+        if (p.width <= 0) return null
+        return com.involta.voice.words.KeyRects.of(p.width / resources.displayMetrics.density, p.digitsRow, lang,
+            Landscape.shortSideDp(resources))
+    }
+
+    /** Слово свайп-ввода: в регистре Shift и с пробелом; шаг журнала — свайп влево его отменяет. */
+    private fun applySwipe(word: String) {
+        val ic = currentInputConnection
+        unhighlight()
+        // Нейросеть после свайпа не проверяет: её подсветка-исправление мешает набору свайпами.
+        neuralPauseUntil = SystemClock.uptimeMillis() + NEURAL_PAUSE_MS
+        frame?.pad?.savedWord = null
+        touches.clear()
+        forgetCorrection()
+        learner.unkeep()
+        val text = swipeCase(word) + " "
+        if (ic != null) {
+            // Недописанное слово перед курсором заменяется словом свайпа, а не приклеивается к нему.
+            val ctx = WordContext.of(ic.getTextBeforeCursor(64, 0) ?: "")
+            note(ic) { now -> if (selected(ic).isEmpty()) replaced(ctx.typed, text, now) else clear() }
+            ic.beginBatchEdit()
+            if (ctx.typed.isNotEmpty()) ic.deleteSurroundingText(ctx.typed.length, 0)
+            ic.commitText(text, 1)
+            ic.endBatchEdit()
+        } else {
+            commit(text, whole = true)
+        }
+        // Пробел после слова вставили сами: знак препинания встанет вплотную к слову.
+        swipeSpace = true
+        latch.consumed()
+        autoCapital()
+        render()
+    }
+
+    /** Знак [sign] вплотную к слову после свайпа: «слово, » вместо «слово , ». */
+    private fun attachPunctuation(sign: String): Boolean {
+        if (sign.length != 1 || sign[0] !in ATTACH_SIGNS) return false
+        val ic = currentInputConnection ?: return false
+        if (!ic.getSelectedText(0).isNullOrEmpty()) return false
+        val before = ic.getTextBeforeCursor(2, 0) ?: return false
+        if (before.length != 2 || before[1] != ' ' || !before[0].isLetterOrDigit()) return false
+        unhighlight()
+        note(ic) { now -> replaced(" ", "$sign ", now) }
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(1, 0)
+        ic.commitText("$sign ", 1)
+        ic.endBatchEdit()
+        return true
+    }
+
+    private fun swipeCase(word: String): String = when (latch.case) {
+        LetterCase.LOWER -> word
+        LetterCase.UPPER_LOCKED -> word.uppercase()
+        else -> word.replaceFirstChar { it.uppercaseChar() }
+    }
+
+    /**
+     * Тап по плашке «+ слово» (портрет): слово как набрано — в «Словарь» (и в hotwords диктовки),
+     * сразу за ним пробел (как по нажатию пробела: курсор дальше, можно писать следующее слово).
+     * Слово становится личным: пробел и ✦ его больше не исправляют, в подсказках оно идёт первым.
+     * На месте плашки — недолгая отметка «✓ слово».
+     */
+    override fun keepTyped() {
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(64, 0) ?: return
+        val word = WordContext.of(before).typed
+        if (word.isEmpty()) return
+        unhighlight()
+        // Пробел сразу после тапа слово не заменит, даже если «Словарь» ещё не перечитан.
+        keepWord = word
+        clearNeural()
+        val app = applicationContext
+        val st = RuDictationState.peek()
+        if (st != null) {
+            if (st.learned.add(word, com.involta.voice.dictation.RuEngineConfig.terms(this).hotwords + st.systemCache) ==
+                ru.voicelab.variants.LearnedHotwords.Add.OK) st.engine.requestReload()
+        } else {
+            Thread({
+                val s = RuDictationState.get(app)
+                if (s.learned.add(word, com.involta.voice.dictation.RuEngineConfig.terms(app).hotwords + s.systemCache) ==
+                    ru.voicelab.variants.LearnedHotwords.Add.OK) s.engine.requestReload()
+            }, "keep-word").start()
+        }
+        // Слово оставлено как набрано-и сразу пробел: автозамены нет (keepWord), курсор после пробела.
+        space()
+        frame?.pad?.savedWord = word
+        frame?.postDelayed({ if (frame?.pad?.savedWord == word) frame?.pad?.savedWord = null }, SAVED_SHOW_MS)
+    }
+
     override fun swipe(s: com.involta.voice.keys.Swipe): Boolean {
+        swipeSpace = false
         when (s) {
             // Как системный «назад».
             com.involta.voice.keys.Swipe.DOWN -> { requestHideSelf(0); return true }
@@ -893,7 +1080,20 @@ class VoiceIme : InputMethodService(), KeySink {
 
     override fun type(text: String) {
         unhighlight()
+        swipeSeq++
+        frame?.pad?.savedWord = null
         val typed = if (sheet == Sheet.LETTERS) latch.apply(text) else text
+        val autoSpace = swipeSpace
+        swipeSpace = false
+        // Пробел после свайпа не явный: знак ставится вплотную к слову, а не через пробел.
+        if (autoSpace && attachPunctuation(typed)) {
+            symbolReturn.typed(sheet)
+            clips.dismiss()
+            latch.consumed()
+            autoCapital()
+            render()
+            return
+        }
         // Знак после слова — слово закончено (для отладки: разбор до сброса касаний).
         val ends = typed.length == 1 && !typed[0].isLetterOrDigit() && typed[0] != '-' && typed[0] != '\''
         val ctx0 = if (ends) wordBefore() else null
@@ -930,6 +1130,16 @@ class VoiceIme : InputMethodService(), KeySink {
     /** Провели с «?123» на знак: знак вводится, и сразу назад к [back]. */
     override fun slideType(text: String, back: Sheet) {
         unhighlight()
+        swipeSeq++
+        val autoSpace = swipeSpace
+        swipeSpace = false
+        if (autoSpace && attachPunctuation(text)) {
+            symbolReturn.reset()
+            sheet = back
+            if (sheet == Sheet.LETTERS) autoCapital()
+            render()
+            return
+        }
         val ctx0 = wordBefore()
         if (text.first().let { it.isLetterOrDigit() || it == '-' || it == '\'' }) learner.unkeep()
         wordFinished(ctx0, touches.forWord(ctx0.typed), ctx0.typed, com.involta.voice.words.SuggestLog.How.TYPED)
@@ -950,6 +1160,9 @@ class VoiceIme : InputMethodService(), KeySink {
 
     override fun space() {
         unhighlight()
+        swipeSeq++
+        swipeSpace = false
+        frame?.pad?.savedWord = null
         val ctx0 = wordBefore()
         val t0 = touches.forWord(ctx0.typed)
         val keep = keepWord
@@ -1033,6 +1246,9 @@ class VoiceIme : InputMethodService(), KeySink {
      */
     override fun erase() {
         unhighlight()
+        swipeSeq++
+        swipeSpace = false
+        frame?.pad?.savedWord = null
         touches.erased()
         learner.unkeep()
         val c = lastCorrection
@@ -1072,6 +1288,8 @@ class VoiceIme : InputMethodService(), KeySink {
 
     override fun enter() {
         unhighlight()
+        swipeSeq++
+        swipeSpace = false
         val ctx0 = wordBefore()
         val t0 = touches.forWord(ctx0.typed)
         val keep = keepWord
@@ -1311,5 +1529,17 @@ class VoiceIme : InputMethodService(), KeySink {
         const val HIGHLIGHT_BG = 0x4D3D8BF5
         /** Поле не говорит, где курсор: шаги считаются от условного места. */
         const val UNKNOWN_CARET = 1_000_000
+        /** Сколько видна отметка «✓ слово» после добавления в «Словарь», мс. */
+        const val SAVED_SHOW_MS = 1500L
+        /** Свайп-ввод по пути-жесту (отмена, возврат, скрыть): слово принимается, только если так близко. */
+        const val SWIPE_CONFIDENT = 26f
+        /** Свайп-ввод длиннее этого — уже не рывок отмены/возврата, dp. */
+        const val SWIPE_WORD_LEN = 130f
+        /** Отклонение пути от прямой до этого — прямой рывок (отмена, возврат), dp. */
+        const val SWIPE_STRAIGHT_DP = 16f
+        /** Сколько после свайп-ввода нейросеть не проверяет текст, мс. */
+        const val NEURAL_PAUSE_MS = 500L
+        /** Знаки, которые после свайпа встают вплотную к слову (закрывающие и разделительные). */
+        const val ATTACH_SIGNS = ".,!?;:…)]}»”›"
     }
 }

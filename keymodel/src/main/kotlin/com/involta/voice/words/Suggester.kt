@@ -10,8 +10,10 @@ import com.involta.voice.keys.Lang
  * Строка подсказок. [original] — исходное слово, которое заменила автозамена (после ⌫ по
  * разделителю): оно слева в кавычках, тап возвращает его. [bySpace] — замена «буква вместо
  * пробела» ([SpaceFix]): её делает только пробел, запятая, точка и другие знаки — нет.
+ * [unknown] — набранное слово не из встроенного словаря и не из «Словаря» пользователя: его
+ * можно оставить как набрано и добавить в «Словарь» (плашка «+ слово»).
  */
-data class Suggestions(val left: String?, val middle: String?, val right: String?, val autocorrect: String?, val original: String? = null, val bySpace: Boolean = false) {
+data class Suggestions(val left: String?, val middle: String?, val right: String?, val autocorrect: String?, val original: String? = null, val bySpace: Boolean = false, val unknown: Boolean = false) {
     val isEmpty: Boolean get() = left == null && middle == null && right == null
 
     companion object {
@@ -172,6 +174,8 @@ class Suggester(
         val rareFix = rareBest?.takeIf { score(it) >= scoreMin }
         // Слово переписки, которого нет в английском словаре («lol»), — как своё: не исправляется.
         val slang = lang == Lang.EN && EnglishRules.slang(typed)
+        // Набранное — обычное слово буквами, но не из словарей: его можно оставить и добавить в «Словарь».
+        val unknownWord = searched && exact == null && plain && typed.all { it.isLetter() }
         val correction = when {
             shortDigit -> if (isUser || userPrefix || exact != null) null else digitFix
             isUser || userPrefix || !plain || !searched || slang -> null
@@ -422,8 +426,9 @@ class Suggester(
             !a.equals(typed, ignoreCase = true) && ranked.take(1).none { r -> r.equals(a, ignoreCase = true) } }
         val result = if (auto != null) {
             val rest = ranked.filter { !it.equals(auto, ignoreCase = true) && !it.equals(typed, ignoreCase = true) }
-            Suggestions(typed, auto, spaceHint ?: rest.firstOrNull(), auto, bySpace = bySpace)
+            Suggestions(typed, auto, spaceHint ?: rest.firstOrNull(), auto, bySpace = bySpace, unknown = unknownWord)
         } else arrange(if (extra.isEmpty()) ranked else ranked.take(1) + extra + ranked.drop(1).filter { r -> extra.none { it.equals(r, ignoreCase = true) } }, null)
+            .let { if (unknownWord) it.copy(unknown = true) else it }
         if (details == null) return result to null
 
         // ---- разбор для отладки ----

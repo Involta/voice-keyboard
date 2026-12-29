@@ -250,6 +250,22 @@ class WordDict(private val buf: ByteBuffer) {
         }
     }
 
+    /** Узел дерева для обхода свайп-вводом ([SwipeDecoder]): буквы, частота конца слова, дети. */
+    class TrieNode internal constructor(
+        val text: String, val freq: Int, val suggestable: Boolean,
+        /** Адрес массива детей; −1 — детей нет. */
+        val children: Int, private val dict: WordDict,
+    ) {
+        /** Дети узла (продолжения слова). */
+        val next: List<TrieNode> get() = dict.refsAt(children)
+    }
+
+    /** Корневые узлы дерева — первые буквы слов. */
+    internal fun rootNodes(): List<TrieNode> = refsAt(root)
+
+    internal fun refsAt(p: Int): List<TrieNode> =
+        if (p < 0) emptyList() else nodes(p).map { TrieNode(it.text, it.freq, it.suggestable, it.children, this) }
+
     /** Слово словаря: написание, частота 0–255, адрес узла. */
     /** [notAWord] — запись «не слово» (редкое имя, фамилия, топоним v21): известна, но не предлагается. */
     data class Entry(val word: String, val freq: Int, val address: Int, val notAWord: Boolean = false, val offensive: Boolean = false)
