@@ -20,22 +20,22 @@ import androidx.autofill.inline.v1.InlineSuggestionUi
  */
 @RequiresApi(Build.VERSION_CODES.R)
 internal object InlineAutofill {
-    /** Сколько подсказок просить и показывать: логин и пароль (или почта). */
-    const val MAX_SUGGESTIONS = 2
+    /**
+     * Сколько подсказок просить и показывать. Меньше 3 Google Autofill inline не отдаёт (при 2
+     * отвечает пустым списком и показывает своё окно Autofill UI), 5 — как у Gboard.
+     */
+    const val MAX_SUGGESTIONS = 5
 
     /**
-     * Запрос подсказок: плашки высотой [CHIP_DP] dp, шириной от [MIN_WIDTH_DP] dp. Первая
-     * подсказка может занять почти всю ширину экрана, следующие — по половине (ряд прокручивается,
-     * если не влезли). Стиль плашек — цвета клавиатуры ([palette]).
+     * Запрос подсказок: одна ячейка-плашка высотой [CHIP_DP] dp, шириной от [MIN_WIDTH_DP] до
+     * [MAX_WIDTH_DP] dp (размеры — как у Gboard: 34x44 и 240x44 dp). Стиль плашек — цвета
+     * клавиатуры ([palette]).
      */
     fun request(context: Context, extras: Bundle, palette: Palette): InlineSuggestionsRequest {
-        val dm = context.resources.displayMetrics
-        val d = dm.density
+        val d = context.resources.displayMetrics.density
         val height = (CHIP_DP * d).toInt()
         val minWidth = (MIN_WIDTH_DP * d).toInt()
-        val margin = 16f * d
-        val wide = (dm.widthPixels - 2 * margin).toInt().coerceAtLeast(minWidth)
-        val half = ((dm.widthPixels - 2 * margin - 8f * d) / 2).toInt().coerceAtLeast(minWidth)
+        val maxWidth = (MAX_WIDTH_DP * d).toInt()
         val style = UiVersions.newStylesBuilder().addStyle(
             InlineSuggestionUi.newStyleBuilder()
                 .setChipStyle(ViewStyle.Builder().setBackgroundColor(palette.key).build())
@@ -43,14 +43,16 @@ internal object InlineAutofill {
                 .setSubtitleStyle(TextViewStyle.Builder().setTextColor(palette.hint).setTextSize(12f).build())
                 .build()
         ).build()
-        fun spec(maxWidth: Int): InlinePresentationSpec =
-            InlinePresentationSpec.Builder(Size(minWidth, height), Size(maxWidth, height)).setStyle(style).build()
-        return InlineSuggestionsRequest.Builder(listOf(spec(wide), spec(half)))
+        val spec = InlinePresentationSpec.Builder(Size(minWidth, height), Size(maxWidth, height))
+            .setStyle(style)
+            .build()
+        return InlineSuggestionsRequest.Builder(listOf(spec))
             .setMaxSuggestionCount(MAX_SUGGESTIONS)
             .setExtras(extras)
             .build()
     }
 
     private const val CHIP_DP = 44f
-    private const val MIN_WIDTH_DP = 96f
+    private const val MIN_WIDTH_DP = 34f
+    private const val MAX_WIDTH_DP = 240f
 }
