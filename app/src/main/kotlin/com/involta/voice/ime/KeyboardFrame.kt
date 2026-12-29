@@ -69,7 +69,12 @@ class KeyboardFrame(context: Context, val toolbar: ToolbarView, val pad: KeyPadV
             field = value
             toolbar.suggestions = value
             pad.spaceWord = com.involta.voice.words.SuggestionRow.spaceWord(value)
+            syncKeep()
         }
+
+    /** Набираемое слово перед курсором: для плашки «+ слово» ([syncKeep]). */
+    var typed: String? = null
+        set(value) { field = value; syncKeep() }
 
     /** Свежий скопированный текст (только строка подсказок). */
     var clip: String?
@@ -82,7 +87,18 @@ class KeyboardFrame(context: Context, val toolbar: ToolbarView, val pad: KeyPadV
             field = value
             toolbar.fix = value
             pad.fixWord = value?.to
+            syncKeep()
         }
+
+    /**
+     * Набранное слово вне словаря, которое клавиатура собирается исправить (пробел или ✦), можно
+     * оставить и добавить в «Словарь» — плашка «+ слово» рядом с ✦ (портрет).
+     */
+    private fun syncKeep() {
+        val s = suggestions
+        val w = typed
+        pad.keepWord = w?.takeIf { it.isNotEmpty() && s != null && s.unknown && (s.autocorrect != null || fix != null) }
+    }
 
     /** Окно отладки подсказок над строкой подсказок (окно клавиатуры выше на его высоту). */
     var debug: View? = null
