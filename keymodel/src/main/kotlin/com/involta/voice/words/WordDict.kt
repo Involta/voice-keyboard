@@ -162,47 +162,53 @@ class WordDict(private val buf: ByteBuffer) {
         val found = ArrayList<Correction>()
         var visited = 0
         val first = IntArray(target.length + 1) { it * model.tuning.firstEdit }
-        // Строки таблицы Дамерау—Левенштейна: по одной на каждую букву пути.
-        fun walk(p: Int, prefix: String, rows: ArrayList<IntArray>) {
+        // Цена лишней буквы зависит только от ввода, замены — ещё и от буквы словаря.
+        val extra = IntArray(target.length) { model.extra(it) }
+        val substitutions = HashMap<Char, IntArray>()
+        // Строки таблицы Дамерау—Левенштейна храним по глубине в буквах, не в узлах:
+        // один узел может содержать несколько букв. Соседние ветки переиспользуют строки
+        // после общего префикса. Обе предыдущие строки остаются доступны для перестановки.
+        val rows = arrayListOf(first)
+        val path = StringBuilder()
+        fun walk(p: Int) {
+            val prefixLength = path.length
             for (n in nodes(p)) {
                 if (visited++ > budget) return
-                val added = ArrayList<IntArray>(n.text.length)
-                var word2 = prefix
                 var alive = true
                 for (ch in n.text) {
                     val c = ch.lowercaseChar()
-                    val prev = if (added.isEmpty()) rows.last() else added.last()
-                    val prevPrev = if (added.size >= 2) added[added.size - 2] else if (added.size == 1) rows.last() else rows.getOrNull(rows.size - 2)
-                    val prevChar = if (word2.isEmpty()) null else word2.last().lowercaseChar()
-                    val row = IntArray(target.length + 1)
+                    val depth = path.length
+                    val prev = rows[depth]
+                    val prevPrev = rows.getOrNull(depth - 1)
+                    val prevChar = path.lastOrNull()?.lowercaseChar()
+                    val insertion = model.insertion(c, prevChar)
+                    val costs = substitutions.getOrPut(c) { IntArray(target.length) { model.substitution(it, c) } }
+                    if (rows.size == depth + 1) rows.add(IntArray(target.length + 1))
+                    val row = rows[depth + 1]
                     row[0] = prev[0] + model.tuning.firstEdit
                     var min = row[0]
                     for (j in 1..target.length) {
-                        val cost = model.substitution(j - 1, c)
-                        var v = minOf(row[j - 1] + model.extra(j - 1), prev[j] + model.insertion(c, prevChar), prev[j - 1] + cost)
+                        var v = minOf(row[j - 1] + extra[j - 1], prev[j] + insertion, prev[j - 1] + costs[j - 1])
                         if (j > 1 && prevPrev != null && prevChar != null && target[j - 1] == prevChar && target[j - 2] == c) {
                             v = minOf(v, prevPrev[j - 2] + model.tuning.swap)
                         }
                         row[j] = v
                         if (v < min) min = v
                     }
-                    added.add(row)
-                    word2 += ch
                     if (min > maxCost) { alive = false; break }
+                    path.append(ch)
                 }
-                if (!alive) continue
-                val last = added.last()
-                if (n.suggestable && last[target.length] <= maxCost) {
-                    found.add(Correction(word2, n.freq, last[target.length], linked = n.bigrams >= 0))
+                if (alive) {
+                    val distance = rows[path.length][target.length]
+                    if (n.suggestable && distance <= maxCost) {
+                        found.add(Correction(path.toString(), n.freq, distance, linked = n.bigrams >= 0))
+                    }
+                    if (n.children >= 0) walk(n.children)
                 }
-                if (n.children >= 0) {
-                    rows.addAll(added)
-                    walk(n.children, word2, rows)
-                    repeat(added.size) { rows.removeAt(rows.size - 1) }
-                }
+                path.setLength(prefixLength)
             }
         }
-        walk(root, "", arrayListOf(first))
+        walk(root)
         return found.sortedWith(compareBy<Correction> { it.distance }.thenByDescending { it.freq }).take(limit)
     }
 
