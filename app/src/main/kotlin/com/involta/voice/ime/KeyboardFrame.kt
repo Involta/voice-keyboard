@@ -142,13 +142,42 @@ class KeyboardFrame(context: Context, val toolbar: ToolbarView, val pad: KeyPadV
     /**
      * Отступы под полосу навигации — сразу, не дожидаясь onApplyWindowInsets: после скрытия и
      * поворота экрана первый замер окна проходит раньше, чем приходят insets, и окно остаётся
-     * высотой без отступа (issue #11).
+     * высотой без отступа (issue #11). Свежие отступы в портрете — у currentWindowMetrics и
+     * rootWindowInsets: после поворота root бывает старым (0), а currentWindowMetrics на первом
+     * показе нового процесса иногда ещё не знает отступ; берётся больший, а если оба 0 — высота
+     * полосы навигации из ресурсов системы. В альбомной полосу навигации система уже вырезает
+     * из ширины окна, и боковые отступы из metrics лишние.
      */
     fun syncWindowInsets() {
-        val insets = rootWindowInsets ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            runCatching { context.getSystemService(android.view.WindowManager::class.java)?.currentWindowMetrics?.windowInsets }.getOrNull()
-        } else null
-        if (insets != null) applyInsets(insets)
+        val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        var bottom = 0
+        var got = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val m = runCatching {
+                context.getSystemService(android.view.WindowManager::class.java)?.currentWindowMetrics?.windowInsets
+            }.getOrNull()
+            if (m != null) {
+                bottom = m.getInsets(WindowInsets.Type.navigationBars()).bottom
+                got = true
+            }
+        }
+        if (!got) {
+            val r = rootWindowInsets
+            if (r != null) {
+                bottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) r.getInsets(WindowInsets.Type.navigationBars()).bottom
+                    else @Suppress("DEPRECATION") r.systemWindowInsetBottom
+                got = true
+            }
+        }
+        if (!landscape && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val r = rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
+            if (r > bottom) bottom = r
+            if (bottom == 0) {
+                val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+                if (id > 0) bottom = resources.getDimensionPixelSize(id)
+            }
+        }
+        applyNav(0, 0, bottom)
     }
 
     private fun applyInsets(insets: WindowInsets) {
@@ -159,8 +188,10 @@ class KeyboardFrame(context: Context, val toolbar: ToolbarView, val pad: KeyPadV
             insets.getInsets(WindowInsets.Type.navigationBars())
         else null
         val bottom = nav?.bottom ?: @Suppress("DEPRECATION") insets.systemWindowInsetBottom
-        val left = nav?.left ?: 0
-        val right = nav?.right ?: 0
+        applyNav(nav?.left ?: 0, nav?.right ?: 0, bottom)
+    }
+
+    private fun applyNav(left: Int, right: Int, bottom: Int) {
         if (paddingBottom != bottom || paddingLeft != left || paddingRight != right) setPadding(left, 0, right, bottom)
         pad.bottomInset = bottom.toFloat()
     }

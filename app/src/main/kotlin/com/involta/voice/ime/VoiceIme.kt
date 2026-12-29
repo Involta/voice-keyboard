@@ -259,6 +259,9 @@ class VoiceIme : InputMethodService(), KeySink {
         // После скрытия и поворота экрана первый замер окна идёт раньше, чем приходят insets:
         // полоса навигации снизу уже известна окну — применить её сразу (issue #11).
         frame?.syncWindowInsets()
+        frame?.post { frame?.syncWindowInsets() }
+        // Первый показ окна на новом процессе: currentWindowMetrics успевает отстать - повторить чуть позже.
+        frame?.postDelayed({ frame?.syncWindowInsets() }, 250)
         super.onStartInputView(info, restarting)
         editor = info
         cursor = if (info.initialSelStart >= 0 && info.initialSelStart == info.initialSelEnd) info.initialSelStart else -1
