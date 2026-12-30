@@ -87,6 +87,27 @@ class KeyboardPrefs(context: Context) {
         get() = sp.getBoolean(K_MUSIC_PAUSE, com.involta.voice.audio.MusicPause.DEFAULT)
         set(value) = sp.edit().putBoolean(K_MUSIC_PAUSE, value).apply()
 
+    /** Числа, даты и суммы голосом: «двадцать пять» → 25, «пятое мая» → 05.05. По умолчанию выключено. */
+    var dictationNumbers: Boolean
+        get() = sp.getBoolean(K_DICTATION_NUMBERS, false)
+        set(value) = sp.edit().putBoolean(K_DICTATION_NUMBERS, value).apply()
+
+    /** Отправка голосом: кодовое слово + длинная пауза отправляет поле. По умолчанию выключено. */
+    var dictationSend: Boolean
+        get() = sp.getBoolean(K_DICTATION_SEND, false)
+        set(value) = sp.edit().putBoolean(K_DICTATION_SEND, value).apply()
+
+    /** Кодовое слово отправки голосом; пусто — «отправить». Можно «send» или «пиу». */
+    var dictationSendWord: String
+        get() = sp.getString(K_DICTATION_SEND_WORD, null)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: ru.voicelab.variants.DictationRewrite.SEND_COMMAND
+        set(value) = sp.edit().putString(K_DICTATION_SEND_WORD, value.trim()).apply()
+
+    /** Голосовые сниппеты: кодовая фраза отдельно заменяется сохранённым текстом. По умолчанию выключено. */
+    var snippetsEnabled: Boolean
+        get() = sp.getBoolean(K_SNIPPETS_ENABLED, false)
+        set(value) = sp.edit().putBoolean(K_SNIPPETS_ENABLED, value).apply()
+
     /** Недавние эмодзи (не секретные данные). */
     var recentEmoji: List<String>
         get() = sp.getString(K_RECENT, null)?.split('\u001E')?.filter { it.isNotEmpty() }.orEmpty()
@@ -131,6 +152,10 @@ class KeyboardPrefs(context: Context) {
         const val K_SUGGESTIONS = "suggestions"
         const val K_AUTOCORRECT = "autocorrect"
         const val K_MUSIC_PAUSE = "music_pause"
+        const val K_DICTATION_NUMBERS = "dictation_numbers"
+        const val K_DICTATION_SEND = "dictation_send"
+        const val K_DICTATION_SEND_WORD = "dictation_send_word"
+        const val K_SNIPPETS_ENABLED = "snippets_enabled"
         const val K_SETUP_DONE = "setup_done"
         const val K_MIC_LATER = "setup_mic_later"
         const val K_MIC_ASKED = "setup_mic_asked"

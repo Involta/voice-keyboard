@@ -231,21 +231,28 @@ data class RuDraftText(
     /** Слова гипотезы и начало каждого по меткам модели, секунды от начала записи (для ↵ по времени). */
     val words: List<String> = emptyList(),
     val starts: List<Double> = emptyList(),
+    /** Конец каждого слова по меткам модели, секунды от начала записи. */
+    val ends: List<Double> = emptyList(),
+    /** Длина записи, секунды. */
+    val durationS: Double = 0.0,
+    /** Середины пауз между словами (тишина не короче порога), секунды от начала записи. */
+    val pauses: List<Double> = emptyList(),
 ) {
     val full: String get() = listOf(stable, tail).filter { it.isNotEmpty() }.joinToString(" ")
 
     companion object {
         val Empty = RuDraftText("", "")
 
-        fun of(words: List<GigaamWord>, audioS: Double, final: Boolean): RuDraftText {
+        fun of(words: List<GigaamWord>, audioS: Double, final: Boolean, pauses: List<Double> = emptyList()): RuDraftText {
             val texts = words.map { it.text }
             val starts = words.map { it.startS }
-            if (final) return RuDraftText(texts.joinToString(" "), "", texts, starts)
+            val ends = words.map { it.endS }
+            if (final) return RuDraftText(texts.joinToString(" "), "", texts, starts, ends, audioS, pauses)
             val k = words.indexOfFirst { it.endS > audioS - RuEngineConfig.STABLE_LAG_S }.let { if (it < 0) words.size else it }
             return RuDraftText(
                 words.subList(0, k).joinToString(" ") { it.text },
                 words.subList(k, words.size).joinToString(" ") { it.text },
-                texts, starts,
+                texts, starts, ends, audioS, pauses,
             )
         }
     }
@@ -256,6 +263,8 @@ interface RuDictationListener {
     fun onLoading(loading: Boolean)
     /** Главный поток. Уровень звука 0..1 (для волны), ~10 раз в секунду. */
     fun onLevel(level: Float)
+    /** Главный поток. Сколько сейчас длится тишина, мс (0 — только что была речь). */
+    fun onSilence(ms: Long) {}
     /** Главный поток. Новый промежуточный текст. */
     fun onPartial(text: RuDraftText)
     /** Главный поток. Распознан звук до [seconds] от начала записи (после каждого куска модели). */
@@ -294,6 +303,11 @@ class RuDictation(
     @Volatile private var recordedAtMs = 0L
     /** Была ли речь: на тишине модель выдаёт случайные слова — их не показываем и не вставляем. */
     private val gate = ru.voicelab.variants.SpeechGate(GigaamModel.SAMPLE_RATE)
+    /** Тихий микрофон подтягивается к целевому уровню; громкий не меняется. */
+    private val autoGain = ru.voicelab.variants.AutoGain()
+    /** Середины пауз (секунды от начала записи): границы фраз для сниппетов. */
+    private val pauseMidpoints = java.util.Collections.synchronizedList(ArrayList<Double>())
+    private var silenceStartSamples = -1L
 
     fun hasPermission(): Boolean =
         context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -330,6 +344,7 @@ class RuDictation(
                 val step = rate / 10 // 100 мс
                 var chunkCount = 0
                 var silencedReported = false
+                val speechWindow = ru.voicelab.variants.SpeechLevelWindow()
                 while (recording && isActive) {
                     // Android глушит запись (нули), если система не считает клавиатуру видимой.
                     if (!silencedReported && ++chunkCount == 5 &&
@@ -349,15 +364,36 @@ class RuDictation(
                     }
                     if (n <= 0) break
                     val chunk = if (n == step) buf else buf.copyOf(n)
+                    val fromSamples = recordedSamples
                     gate.accept(chunk)
                     recordedSamples += chunk.size
                     recordedAtMs = SystemClock.elapsedRealtime()
-                    chunks.trySend(chunk)
                     var sum = 0.0
                     for (i in 0 until n) sum += chunk[i].toDouble() * chunk[i]
                     val rms = sqrt(sum / n) / 32768.0
                     val level = (rms * 12).coerceIn(0.0, 1.0).toFloat()
-                    post { listener.onLevel(level) }
+                    // Речь/тишина по окну 2 с: порог подстраивается под шум комнаты и громкость речи,
+                    // чтобы пауза ловилась и в шумной комнате, и при тихой речи.
+                    val speechChunk = speechWindow.add(level)
+                    if (speechChunk) {
+                        if (silenceStartSamples >= 0) {
+                            val silenceSamples = fromSamples - silenceStartSamples
+                            // Пауза: тишина между речью; для сниппетов важна середина паузы.
+                            if (silenceSamples.toDouble() / rate >= PAUSE_DETECT_S) {
+                                pauseMidpoints.add((silenceStartSamples + fromSamples) / 2.0 / rate)
+                            }
+                            silenceStartSamples = -1L
+                        }
+                    } else if (silenceStartSamples < 0) {
+                        silenceStartSamples = fromSamples
+                    }
+                    val silenceMs = if (silenceStartSamples >= 0) {
+                        ((fromSamples + chunk.size - silenceStartSamples).toDouble() / rate * 1000).toLong()
+                    } else 0L
+                    // Автоусиление тихой речи — только в модель; гейт и уровень считаются по исходному звуку.
+                    autoGain.apply(chunk)
+                    chunks.trySend(chunk)
+                    post { listener.onLevel(level); listener.onSilence(silenceMs) }
                 }
             } finally {
                 try { record.stop() } catch (_: Exception) {}
@@ -402,7 +438,8 @@ class RuDictation(
                                 firstLogged = true
                                 Log.i(TAG, "first text after ${SystemClock.elapsedRealtime() - startedAt} ms from mic tap")
                             }
-                            val d = RuDraftText.of(r.words, samples.toDouble() / GigaamModel.SAMPLE_RATE, final = false)
+                            val d = RuDraftText.of(r.words, samples.toDouble() / GigaamModel.SAMPLE_RATE,
+                                final = false, pauses = pauseMidpoints.toList())
                             post { listener.onPartial(d) }
                         }
                     }
@@ -414,7 +451,8 @@ class RuDictation(
                     Log.i(TAG, "final in ${SystemClock.elapsedRealtime() - t0} ms, audio ${samples / 16} ms, " +
                         "words ${r.words.size}, loud ${gate.loudMs} ms, speech $speech")
                     // Речи не было — итог (вместе с хвостом) отбрасывается.
-                    val text = if (speech) RuDraftText.of(r.words, 0.0, final = true) else RuDraftText.Empty
+                    val text = if (speech) RuDraftText.of(r.words, samples.toDouble() / GigaamModel.SAMPLE_RATE,
+                        final = true, pauses = pauseMidpoints.toList()) else RuDraftText.Empty
                     post { listener.onFinal(text) }
                 }
             } finally {
@@ -466,5 +504,10 @@ class RuDictation(
 
     private fun post(block: () -> Unit) {
         scope.launch(Dispatchers.Main) { if (!cancelled) block() }
+    }
+
+    private companion object {
+        /** Тишина между словами не короче этого — пауза-граница фразы, секунды. */
+        const val PAUSE_DETECT_S = 0.5
     }
 }

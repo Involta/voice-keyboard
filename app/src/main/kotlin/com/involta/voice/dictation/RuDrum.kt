@@ -75,6 +75,8 @@ sealed class DrumRow {
     object Delete : DrumRow()
     object Replace : DrumRow()
     data class Original(val text: String) : DrumRow()
+    /** Обратное шифрование: заменить весь сниппет [start, end) кодовой фразой [code]. */
+    data class SnippetRevert(val start: Int, val end: Int, val code: String) : DrumRow()
     data class Option(val variant: Variant) : DrumRow()
 }
 
@@ -125,10 +127,11 @@ class DrumState(
     }
 
     companion object {
-        fun rows(original: String, variants: List<Variant>): List<DrumRow> = buildList {
+        fun rows(original: String, variants: List<Variant>, snippetRevert: DrumRow.SnippetRevert? = null): List<DrumRow> = buildList {
             add(DrumRow.Delete)
             add(DrumRow.Replace)
             add(DrumRow.Original(original))
+            if (snippetRevert != null) add(snippetRevert)
             variants.forEach { add(DrumRow.Option(it)) }
         }
 
@@ -136,6 +139,7 @@ class DrumState(
             DrumRow.Delete -> context.getString(R.string.drum_delete)
             DrumRow.Replace -> context.getString(R.string.drum_replace)
             is DrumRow.Original -> row.text
+            is DrumRow.SnippetRevert -> context.getString(R.string.drum_snippet_revert, row.code)
             is DrumRow.Option -> row.variant.text
         }
     }
@@ -202,7 +206,7 @@ fun DrumOverlay(drum: DrumState) {
                 drum.rows.forEachIndexed { i, row ->
                     val color = when (row) {
                         DrumRow.Delete -> RuColors.Red
-                        DrumRow.Replace -> RuColors.Blue
+                        DrumRow.Replace, is DrumRow.SnippetRevert -> RuColors.Blue
                         else -> RuColors.Text
                     }
                     Box(

@@ -246,8 +246,10 @@ interface RuEditorHost {
     fun attachInput(editText: EditText): Boolean
     fun detachInput()
     fun setKeyboardVisible(editText: EditText, visible: Boolean)
-    /** «Далее»: вставить один раз. false — поле сменилось, текст не вставлен. */
-    fun deliver(text: String): Boolean
+    /** «Далее»: вставить один раз. false — поле сменилось, текст не вставлен. [send] — отправить поле после вставки. */
+    fun deliver(text: String, send: Boolean = false): Boolean
+    /** Тип исходного поля (EditorInfo.inputType): почта/ссылка правятся по-особому. */
+    val targetInputType: Int get() = 0
     /** Закрыть редактор (без вставки или после неё). */
     fun closeEditor()
     /** Окно редактора на экране (для «Музыка на паузу»: фокус дают приложению на переднем плане). */
@@ -301,6 +303,51 @@ class RuDictationEditor(
     /** ↵ нажат, перенос ждёт, пока распознается сказанное до нажатия: кнопка подсвечена. */
     private val breakWaiting = mutableStateOf(false)
     private val levels = mutableStateListOf<Float>()
+    private val prefs = com.involta.voice.settings.KeyboardPrefs(context)
+    private val noiseMeter = ru.voicelab.variants.NoiseMeter()
+    private val noiseHint = mutableStateOf<ru.voicelab.variants.NoiseMeter.Hint?>(null)
+    /** «Отправить» + пауза сработали: после итога вставить текст и отправить поле. */
+    private var autoSend = false
+    /** «Далее» (или автоотправка) просит после вставки отправить поле. */
+    private var sendOnInsert = false
+    /** Последний промежуточный текст модели: по нему живьём подставляются сниппеты. */
+    private var lastPartial: RuDraftText? = null
+    /** После последней речи уже прошла пауза: последняя фраза считается законченной. */
+    private var liveTailClosed = false
+    /** Последний показанный сниппет (диапазон кодовой фразы в тексте диктовки) — его можно отменить. */
+    private class ActiveSnippet(val sourceStart: Int, val sourceEnd: Int)
+    private var activeSnippet: ActiveSnippet? = null
+    /** Где этот сниппет показан в поле (для тапа по выделенному). */
+    private var activeSnippetOut: IntRange? = null
+    /** Вхождения, отменённые жестом: остаются кодовой фразой и в живом тексте, и в итоге. */
+    private val suppressedSnippets = mutableListOf<IntRange>()
+
+    /** Сниппет в тексте редактора: диапазон [start, end) и исходная кодовая фраза. */
+    private class EditSnippet(var start: Int, var end: Int, val code: String)
+    private var editSnippets = mutableListOf<EditSnippet>()
+    private var nextEditSnippets: List<EditSnippet> = emptyList()
+
+    /** Правка текста в редакторе: сдвигаем/растягиваем диапазоны сниппетов, не даём им устареть. */
+    private fun adjustEditSnippets(start: Int, before: Int, count: Int) {
+        if (editSnippets.isEmpty()) return
+        val delta = count - before
+        val changeEnd = start + before
+        val it = editSnippets.iterator()
+        while (it.hasNext()) {
+            val sn = it.next()
+            when {
+                changeEnd <= sn.start -> { sn.start += delta; sn.end += delta }
+                start >= sn.end -> {}
+                else -> {
+                    val p = (start - sn.start).coerceAtLeast(0)
+                    val q = (sn.end - changeEnd).coerceAtLeast(0)
+                    val newStart = minOf(sn.start, start)
+                    val newEnd = newStart + p + count + q
+                    if (newEnd <= newStart) it.remove() else { sn.start = newStart; sn.end = newEnd }
+                }
+            }
+        }
+    }
     @Volatile private var lastLevelNanos = 0L
     private val error = mutableStateOf<String?>(null)
     // Дозапись: текст до и после курсора, между ними — новая диктовка.
@@ -414,6 +461,7 @@ class RuDictationEditor(
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 // Клавиатура только подсветила слово (подсказка ✦): текст тот же — не правка.
                 if (replacedText != null && replacedText == s?.subSequence(start, start + count)?.toString()) return
+                if (!applyingText && phase.value == Phase.Editing) adjustEditSnippets(start, before, count)
                 if (!applyingText && phase.value == Phase.Recording) typedWhileRecording(s?.toString().orEmpty(), start, before, count)
             }
             override fun afterTextChanged(s: Editable?) {
@@ -632,14 +680,29 @@ class RuDictationEditor(
     private fun onRecordingTouch(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> { scrollY0 = ev.y; swipeX0 = ev.x; swipeY0 = ev.y }
-            MotionEvent.ACTION_UP -> if (gestures && phase.value == Phase.Recording) {
-                // Свайп влево — как ⌫, вниз — как ↵.
+            MotionEvent.ACTION_UP -> if (phase.value == Phase.Recording) {
+                val dx = ev.x - swipeX0
+                val dy = ev.y - swipeY0
                 val min = 56f * context.resources.displayMetrics.density
-                when (com.involta.voice.keys.Swipe.of(ev.x - swipeX0, ev.y - swipeY0, min)) {
-                    com.involta.voice.keys.Swipe.LEFT -> eraseWord()
-                    com.involta.voice.keys.Swipe.DOWN -> newLine()
-                    // Вправо здесь жеста нет (вправо по клавишам — окно отладки).
-                    com.involta.voice.keys.Swipe.RIGHT, com.involta.voice.keys.Swipe.NONE -> {}
+                val swipe = com.involta.voice.keys.Swipe.of(dx, dy, min)
+                // Обратное шифрование: тап по подсвеченному сниппету или свайп вправо по тексту.
+                if (activeSnippet != null) {
+                    val tap = kotlin.math.abs(dx) <= touchSlop && kotlin.math.abs(dy) <= touchSlop
+                    val offset = if (tap) editText.getOffsetForPosition(ev.x, ev.y) else -1
+                    if ((tap && activeSnippetOut?.contains(offset) == true) ||
+                        swipe == com.involta.voice.keys.Swipe.RIGHT) {
+                        undoLastSnippet()
+                        return true
+                    }
+                }
+                if (gestures) {
+                    // Свайп влево — как ⌫, вниз — как ↵.
+                    when (swipe) {
+                        com.involta.voice.keys.Swipe.LEFT -> eraseWord()
+                        com.involta.voice.keys.Swipe.DOWN -> newLine()
+                        // Вправо здесь жеста нет (вправо по клавишам — окно отладки).
+                        com.involta.voice.keys.Swipe.RIGHT, com.involta.voice.keys.Swipe.NONE -> {}
+                    }
                 }
             }
             MotionEvent.ACTION_MOVE -> {
@@ -1019,6 +1082,12 @@ class RuDictationEditor(
             val base = state.variants.variants(words, touchFrom)
             (base + forms(words, touchFrom, base)).take(MAX_DRUM_CANDIDATES)
         } else emptyList()
+        // Слово из раскрытого сниппета: в барабане есть отдельная строка «Вернуть код: ...».
+        val snippetRevert = if (touchFrom == touchTo) {
+            val ws = spans[touchFrom]
+            editSnippets.firstOrNull { ws.start >= it.start && ws.end <= it.end }
+                ?.let { DrumRow.SnippetRevert(it.start, it.end, it.code) }
+        } else null
         val line = layout.getLineForOffset(start)
         val lineTop = (layout.getLineTop(line) + editText.totalPaddingTop - editText.scrollY).toFloat()
         // Шаг строк барабана = шаг строк текста (у последней строки межстрочный интервал может
@@ -1028,7 +1097,7 @@ class RuDictationEditor(
             layout.getLineBottom(0) - layout.getLineTop(0) else ownH).toFloat()
         val baseline = (layout.getLineBaseline(line) - layout.getLineTop(line)).toFloat()
         val left = layout.getPrimaryHorizontal(start) + editText.totalPaddingLeft - editText.scrollX
-        val rows = DrumState.rows(original, variants)
+        val rows = DrumState.rows(original, variants, snippetRevert)
         val density = context.resources.displayMetrics.density
         val pad = DRUM_PAD.value * density
         val paint = editText.paint
@@ -1063,6 +1132,15 @@ class RuDictationEditor(
         if (end > text.length || text.substring(start, end) != d.original) return
         when (val row = d.rows[index]) {
             is DrumRow.Original -> android.util.Log.i("VoiceKbdRu", "drum: kept")
+            is DrumRow.SnippetRevert -> {
+                // Обратное шифрование всего сниппета: заменяем его диапазон кодовой фразой.
+                val idx = editSnippets.indexOfFirst { it.start == row.start && it.end == row.end }
+                if (idx >= 0) editSnippets.removeAt(idx)
+                if (row.start >= 0 && row.end <= text.length && row.start < row.end) {
+                    replaceDraft(row.start, row.end, row.code)
+                }
+                android.util.Log.i("VoiceKbdRu", "drum: snippet reverted")
+            }
             is DrumRow.Option -> {
                 val v = row.variant
                 val from = d.spans[v.fromWord].start
@@ -1104,6 +1182,7 @@ class RuDictationEditor(
         e.replace(start, end, replacement)
         editText.setSelection((start + replacement.length).coerceAtMost(e.length))
         applyingText = false
+        adjustEditSnippets(start, end - start, replacement.length)
         recordChange(old, e.toString(), editText.selectionEnd)
         empty.value = e.isEmpty()
     }
@@ -1182,10 +1261,44 @@ class RuDictationEditor(
         lastLevelNanos = System.nanoTime()
         levels.add(level)
         while (levels.size > 64) levels.removeAt(0)
+        noiseMeter.add(level)
+        val h = noiseMeter.hint
+        if (noiseHint.value != h) noiseHint.value = h
+    }
+
+    /**
+     * Тишина по звуку (из RuDictation, с адаптивным порогом): после паузы 0.5 с последняя фраза
+     * считается законченной и сниппет подставляется живьём; после 1.8 с — «отправить».
+     */
+    override fun onSilence(ms: Long) {
+        if (phase.value != Phase.Recording) return
+        if (ms == 0L) {
+            // Заговорили снова: последняя фраза снова «открыта». Не перерисовываем сразу:
+            // дождёмся нового partial, иначе уже заменённый сниппет мигнёт сырым кодом.
+            liveTailClosed = false
+            return
+        }
+        if (!liveTailClosed && ms >= SNIPPET_PAUSE_MS) {
+            liveTailClosed = true
+            if (prefs.snippetsEnabled) renderLive(composer.view())
+        }
+        if (prefs.dictationSend && !autoSend && ms >= SEND_PAUSE_MS) checkVoiceSend()
+    }
+
+    /** «Отправить» + длинная пауза: последнее слово — команда, дальше тишина. Без паузы — обычный текст. */
+    private fun checkVoiceSend() {
+        val text = composer.view().text
+        val stripped = ru.voicelab.variants.DictationRewrite.stripTrailingCommand(text, prefs.dictationSendWord) ?: return
+        if (stripped.isBlank()) return
+        autoSend = true
+        insertAfterFinal = true
+        android.util.Log.i("VoiceKbdRu", "send: command and pause, stopping dictation")
+        stopDictation()
     }
 
     override fun onPartial(text: RuDraftText) {
         if (phase.value == Phase.Editing) return
+        lastPartial = text
         renderLive(update(text))
     }
 
@@ -1203,26 +1316,83 @@ class RuDictationEditor(
 
     /**
      * Текст диктовки во время записи: подсвечено только последнее (распознаваемое) слово,
-     * курсор — сразу после него.
+     * курсор — сразу после него. Завершённые фразы-коды сниппетов показываются уже заменёнными.
      */
     private fun renderLive(v: DictationComposer.View) {
         breakWaiting.value = composer.breakWaiting
         // Текст перед курсором (поле до диктовки + диктовка) — целиком из composer: ⌫ стирает и в нём.
-        val out = SpannableStringBuilder(v.text)
+        val shown = liveView(v)
+        val out = SpannableStringBuilder(shown.text)
         val base = 0
-        if (v.highlightStart >= 0) {
+        if (shown.highlightStart >= 0) {
             val d = context.resources.displayMetrics.density
             out.setSpan(
                 WordHighlightSpan(RuColors.Blue.copy(alpha = 0.18f).toArgbInt(), 6 * d, 3 * d, 2 * d),
-                base + v.highlightStart, base + v.highlightEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                base + shown.highlightStart, base + shown.highlightEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
             )
         }
         val cursor = out.length
         liveCursor = cursor
-        liveSep = v.text != prefix && v.text.isNotEmpty() && suffix.isNotEmpty() && !suffix.first().isWhitespace() && !v.text.last().isWhitespace()
+        liveSep = shown.text != prefix && shown.text.isNotEmpty() && suffix.isNotEmpty() && !suffix.first().isWhitespace() && !shown.text.last().isWhitespace()
         if (liveSep) out.append(' ')
         out.append(suffix)
         setDraft(out, cursor)
+    }
+
+    /** Живая замена сниппетов в уже показанном тексте: только завершённые фразы, текст модели не меняется. */
+    private fun liveView(v: DictationComposer.View): DictationComposer.View {
+        activeSnippet = null
+        activeSnippetOut = null
+        if (!prefs.snippetsEnabled) return v
+        val p = lastPartial ?: return v
+        if (p.words.isEmpty() || p.starts.size != p.words.size) return v
+        val snippets = com.involta.voice.settings.SnippetStore.all(context)
+        if (snippets.isEmpty()) return v
+        val msg = v.text
+        val hasPrefix = msg.startsWith(prefix)
+        val head = if (hasPrefix) prefix else ""
+        val body = if (hasPrefix) msg.substring(prefix.length) else msg
+        val tailClosed = liveTailClosed || ru.voicelab.variants.Snippets.endsSentence(p.words.last())
+        val timing = ru.voicelab.variants.Snippets.Timing(
+            p.words, p.starts, p.ends, p.durationS, p.pauses, tailClosed,
+        )
+        val options = ru.voicelab.variants.DictationRewrite.Options(
+            address = null, snippetsEnabled = true, snippets = snippets, numbers = false,
+            suppressed = suppressedSnippets.toList(),
+        )
+        val res = ru.voicelab.variants.DictationRewrite.rewriteDetailed(body, timing, options)
+        if (res.applied.isEmpty()) return v
+        val text = head + res.text
+        val base = head.length
+        val last = res.applied.lastOrNull()
+        // Только что появился сниппет в конце: подсвечиваем его целиком, а не последнее слово.
+        if (last != null && res.text.substring(last.outEnd).isBlank()) {
+            activeSnippet = ActiveSnippet(last.sourceStart, last.sourceEnd)
+            activeSnippetOut = (base + last.outStart)..(base + last.outEnd)
+            return v.copy(text = text, highlightStart = base + last.outStart, highlightEnd = base + last.outEnd)
+        }
+        if (v.highlightStart < 0 || text.isEmpty() || text.last().isWhitespace()) {
+            return v.copy(text = text, highlightStart = -1, highlightEnd = -1)
+        }
+        var start = text.length
+        while (start > 0 && !text[start - 1].isWhitespace()) start--
+        return v.copy(text = text, highlightStart = start, highlightEnd = text.length)
+    }
+
+    /**
+     * Обратное шифрование: вернуть кодовую фразу вместо последнего показанного сниппета.
+     * Отменённое вхождение больше не заменяется ни в живом тексте, ни при остановке.
+     */
+    private fun undoLastSnippet(): Boolean {
+        val a = activeSnippet ?: return false
+        if (a.sourceEnd <= a.sourceStart) return false
+        suppressedSnippets.add(a.sourceStart..(a.sourceEnd - 1))
+        activeSnippet = null
+        activeSnippetOut = null
+        android.util.Log.i("VoiceKbdRu", "snippet undone")
+        editText.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        renderLive(composer.view())
+        return true
     }
 
     /** Пробел между текстом диктовки и текстом поля после курсора (добавлен при показе, не в [suffix]). */
@@ -1279,24 +1449,106 @@ class RuDictationEditor(
         update(text)
         composer.resolveAll()
         breakWaiting.value = false
-        val t = composer.view().text
-        val sb = StringBuilder(t)
+        val outcome = rewriteDictated(composer.view().text, text)
+        val rewritten = outcome.text
+        nextEditSnippets = outcome.snippets
+        val sb = StringBuilder(rewritten)
         val cursor = sb.length
-        if (t != prefix && t.isNotEmpty() && suffix.isNotEmpty() && !suffix.first().isWhitespace() && !t.last().isWhitespace()) sb.append(' ')
+        if (rewritten != prefix && rewritten.isNotEmpty() && suffix.isNotEmpty() && !suffix.first().isWhitespace() && !rewritten.last().isWhitespace()) sb.append(' ')
         sb.append(suffix)
         // Текста нет и нажали «Далее» — редактор просто закрывается; на паузе остаётся открытым.
         if (sb.isBlank() && insertAfterFinal) {
             android.util.Log.i("VoiceKbdRu", "final: empty draft, closing editor")
+            nextEditSnippets = emptyList()
+            autoSend = false
+            sendOnInsert = false
             discard()
             return
         }
+        val send = autoSend
+        autoSend = false
         enterEditing(sb.toString(), cursor)
-        if (insertAfterFinal) insert()
+        if (resumeAfterBackground && host.shown) {
+            resumeAfterBackground = false
+            android.util.Log.i("VoiceKbdRu", "final: resume dictation after background")
+            resumeDictation()
+            return
+        }
+        if (insertAfterFinal) insert(send = send)
+    }
+
+    private class RewriteOutcome(val text: String, val snippets: List<EditSnippet>)
+
+    /**
+     * Итоговая правка надиктованного перед показом: снять «отправить» (автоотправка), затем
+     * сниппеты, адрес почты/ссылки, числа и даты. Текст поля до диктовки и после курсора не трогается.
+     * Возвращает и диапазоны раскрытых сниппетов для обратного шифрования в редакторе.
+     */
+    private fun rewriteDictated(beforeCursor: String, final: RuDraftText): RewriteOutcome {
+        val hasPrefix = beforeCursor.startsWith(prefix)
+        val head = if (hasPrefix) prefix else ""
+        var body = if (hasPrefix) beforeCursor.substring(prefix.length) else beforeCursor
+        var words = final.words
+        var starts = final.starts
+        var ends = final.ends
+        if (autoSend) {
+            val command = prefs.dictationSendWord
+            val stripped = ru.voicelab.variants.DictationRewrite.stripTrailingCommand(body, command)
+            if (stripped != null) {
+                body = stripped
+                val n = ru.voicelab.variants.DictationRewrite.matchesCommandSuffix(words, command)
+                if (n > 0) {
+                    val oldCount = words.size
+                    words = words.dropLast(n)
+                    if (starts.size == oldCount) starts = starts.dropLast(n)
+                    if (ends.size == oldCount) ends = ends.dropLast(n)
+                }
+            }
+        }
+        val timing = if (words.isNotEmpty() && starts.size == words.size) {
+            ru.voicelab.variants.Snippets.Timing(words, starts, ends, final.durationS, final.pauses)
+        } else null
+        val snippetsEnabled = prefs.snippetsEnabled
+        val options = ru.voicelab.variants.DictationRewrite.Options(
+            address = ru.voicelab.variants.AddressKind.of(host.targetInputType),
+            snippetsEnabled = snippetsEnabled,
+            snippets = if (snippetsEnabled) com.involta.voice.settings.SnippetStore.all(context) else emptyList(),
+            numbers = prefs.dictationNumbers,
+            suppressed = suppressedSnippets.toList(),
+        )
+        val res = ru.voicelab.variants.DictationRewrite.rewriteDetailed(body, timing, options)
+        val out = res.text
+        android.util.Log.i("VoiceKbdRu", "final rewrite: address=${options.address} snippets=${options.snippets.size} numbers=${options.numbers} changed=${out != body}")
+        if (options.snippetsEnabled && options.snippets.isNotEmpty() && out == body) {
+            // Без текста: только длины слов — понять, почему код не совпал (например, лишнее слово).
+            android.util.Log.i("VoiceKbdRu", "snippet miss: words=${final.words.size} lens=${final.words.map { it.length }} pauses=${final.pauses.size}")
+        }
+        val outLen = out.length
+        val base = head.length
+        val preserved = if (hasPrefix && prefix.isNotEmpty()) {
+            editSnippets.filter { it.end <= prefix.length }.map { EditSnippet(it.start, it.end, it.code) }
+        } else emptyList()
+        val fresh = res.applied.mapNotNull { a ->
+            val s = a.sourceStart.coerceIn(0, body.length)
+            val e = a.sourceEnd.coerceIn(0, body.length)
+            val code = if (e > s) body.substring(s, e).trim() else ""
+            if (code.isEmpty()) null
+            else {
+                val os = (base + a.outStart).coerceIn(0, base + outLen)
+                val oe = (base + a.outEnd).coerceIn(os, base + outLen)
+                EditSnippet(os, oe, code)
+            }
+        }
+        return RewriteOutcome(head + out, preserved + fresh)
     }
 
     override fun onError(message: String) {
+        autoSend = false
         error.value = message
-        if (phase.value != Phase.Editing) enterEditing(editText.text?.toString().orEmpty())
+        if (phase.value != Phase.Editing) {
+            nextEditSnippets = editSnippets.toList()
+            enterEditing(editText.text?.toString().orEmpty())
+        }
     }
 
     // ---- состояние ----
@@ -1315,6 +1567,8 @@ class RuDictationEditor(
         phase.value = Phase.Editing
         editText.hint = context.getString(R.string.dictation_text_hint)
         setDraft(finalText, cursor)
+        editSnippets = nextEditSnippets.toMutableList()
+        nextEditSnippets = emptyList()
         recordChange(draftBefore, finalText, cursor)
         overrideInput()
         setKeyboardVisible(true)
@@ -1350,6 +1604,16 @@ class RuDictationEditor(
         liveSep = false
         error.value = null
         levels.clear()
+        noiseMeter.reset()
+        noiseHint.value = null
+        autoSend = false
+        sendOnInsert = false
+        resumeAfterBackground = false
+        lastPartial = null
+        liveTailClosed = false
+        activeSnippet = null
+        activeSnippetOut = null
+        suppressedSnippets.clear()
         elapsedMs.longValue = 0
         phase.value = Phase.Recording
         // Продолжение диктовки: подгонка от текущего размера (не растёт).
@@ -1403,6 +1667,8 @@ class RuDictationEditor(
 
     private fun discard() {
         discarded = true
+        autoSend = false
+        sendOnInsert = false
         host.closeEditor()
     }
 
@@ -1423,8 +1689,9 @@ class RuDictationEditor(
         discard()
     }
 
-    /** «Далее»: вставить черновик в исходное поле ровно один раз. Отправка (SEND) не вызывается. */
-    private fun insert() {
+    /** «Далее»: вставить черновик в исходное поле ровно один раз; [send] — затем отправить поле. */
+    private fun insert(send: Boolean = false) {
+        if (send) sendOnInsert = true
         if (inserted) return
         closeDrum()
         finishPendingReplace()
@@ -1436,11 +1703,14 @@ class RuDictationEditor(
         insertAfterFinal = false
         val text = editText.text?.toString().orEmpty().trim()
         if (text.isEmpty()) {
+            sendOnInsert = false
             discard()
             return
         }
         releaseInput()
-        if (!host.deliver(text)) {
+        val sendNow = sendOnInsert
+        sendOnInsert = false
+        if (!host.deliver(text, sendNow)) {
             // Фокус или поле сменились: ничего не вставляем, текст остаётся в редакторе.
             android.util.Log.i("VoiceKbdRu", "insert: field changed, text kept in editor (${text.length} chars)")
             overrideInput()
@@ -1448,6 +1718,33 @@ class RuDictationEditor(
         }
         inserted = true
         host.closeEditor()
+    }
+
+    /** Запись остановили из-за ухода в фон: при возврате продолжить её с тем же текстом. */
+    private var resumeAfterBackground = false
+
+    /**
+     * Окно ушло в фон (recents, домашний экран, другое приложение): не закрывать и не терять
+     * надиктованное. Запись останавливается как по «Паузе», итог остаётся в черновике.
+     */
+    fun onAppBackground() {
+        if (phase.value == Phase.Recording) {
+            android.util.Log.i("VoiceKbdRu", "background: pause dictation, draft kept")
+            resumeAfterBackground = true
+            stopDictation()
+        }
+    }
+
+    /** Вернулись в окно из фона: продолжить запись или снова показать клавиатуру в правке. */
+    fun onAppForeground() {
+        if (phase.value != Phase.Editing) return
+        if (resumeAfterBackground) {
+            resumeAfterBackground = false
+            android.util.Log.i("VoiceKbdRu", "foreground: resume dictation with kept text")
+            resumeDictation()
+        } else {
+            setKeyboardVisible(true)
+        }
     }
 
     /** Редактор закрыт: запись, барабан, ввод и мигание курсора — остановить. */
@@ -1528,7 +1825,17 @@ class RuDictationEditor(
                 ) {
                     CircleButton(R.drawable.vk_pause, stringResource(R.string.dictation_pause), RuColors.Red, Color.White, enabled = live) { pauseDictation() }
                     if (!gestures) CircleButton(R.drawable.vk_backspace, stringResource(R.string.dictation_erase_word), RuColors.Button, RuColors.ButtonIcon, enabled = live) { eraseWord() }
-                    MiniWave(levels, { lastLevelNanos }, Modifier.width(40.dp).height(14.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        MiniWave(levels, { lastLevelNanos }, Modifier.width(40.dp).height(14.dp))
+                        noiseHint.value?.let { h ->
+                            Text(
+                                text = stringResource(if (h == ru.voicelab.variants.NoiseMeter.Hint.NOISY) R.string.dictation_noise_noisy else R.string.dictation_noise_quiet),
+                                style = TextStyle(fontFamily = font, fontSize = 10.sp,
+                                    color = if (h == ru.voicelab.variants.NoiseMeter.Hint.NOISY) RuColors.Red else RuColors.Hint),
+                                maxLines = 1,
+                            )
+                        }
+                    }
                     if (!gestures) CircleButton(R.drawable.vk_return, stringResource(R.string.dictation_new_line), RuColors.Button,
                         if (breakWaiting.value) RuColors.Blue else RuColors.ButtonIcon, enabled = live) { newLine() }
                     CircleButton(R.drawable.vk_next, stringResource(R.string.dictation_next), RuColors.Blue, RuColors.OnBlue, enabled = !inserted) { insert() }
@@ -1550,6 +1857,12 @@ class RuDictationEditor(
 
 /** Кнопки сбоку текста в альбомной: 85 % обычных. */
 private const val SIDE_BUTTONS = 0.85f
+
+/** «Отправить» + пауза: сколько тишины после команды достаточно, мс. */
+private const val SEND_PAUSE_MS = 1800L
+
+/** Живые сниппеты: пауза после кодовой фразы, после которой она считается законченной, мс. */
+private const val SNIPPET_PAUSE_MS = 500L
 
 private fun Color.toArgbInt(): Int = android.graphics.Color.argb(
     (alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt()

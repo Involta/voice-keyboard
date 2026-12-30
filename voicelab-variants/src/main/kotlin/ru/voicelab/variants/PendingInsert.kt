@@ -9,29 +9,44 @@ class PendingInsert(private val timeoutMs: Long = 3000) {
     /**
      * Поле приложения: пакет и EditorInfo.fieldId. [dictationEditor] — поле самого окна редактора
      * диктовки (помечено [EDITOR_MARK]): оно никогда не цель вставки и не совпадает ни с какой целью.
+     * [inputType] — тип исходного поля (почта/ссылка), для правки текста в редакторе.
      */
-    data class Field(val packageName: String?, val fieldId: Int, val dictationEditor: Boolean = false)
+    data class Field(
+        val packageName: String?,
+        val fieldId: Int,
+        val dictationEditor: Boolean = false,
+        val inputType: Int = 0,
+    )
+
+    /** Текст для вставки и нужно ли после вставки отправить поле («отправить» + пауза). */
+    data class Insert(val text: String, val send: Boolean = false)
 
     private var target: Field? = null
     private var text: String? = null
+    private var send = false
     private var deadline = 0L
 
     val isPending: Boolean get() = text != null
 
     /** Новый текст заменяет прежний, если тот ещё не вставлен. */
-    fun put(target: Field, text: String, now: Long) {
+    fun put(target: Field, text: String, now: Long, send: Boolean = false) {
         this.target = target
         this.text = text
+        this.send = send
         deadline = now + timeoutMs
     }
 
     /** Клавиатура получила поле (onStartInput): текст для вставки — один раз — или null. */
-    fun onStartInput(field: Field, now: Long): String? {
+    fun onStartInput(field: Field, now: Long): String? = take(field, now)?.text
+
+    /** То же с признаком отправки: текст, флаг send и сброс ожидания. */
+    fun take(field: Field, now: Long): Insert? {
         val t = target ?: return null
         val s = text ?: return null
         if (now > deadline || !matches(t, field)) return null
+        val out = Insert(s, send)
         clear()
-        return s
+        return out
     }
 
     /** Срок вышел, текст не вставлен: отдать его один раз (сохранить как черновик). */
@@ -45,6 +60,7 @@ class PendingInsert(private val timeoutMs: Long = 3000) {
     private fun clear() {
         target = null
         text = null
+        send = false
     }
 
     companion object {
