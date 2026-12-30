@@ -87,9 +87,11 @@ private val SECTIONS = listOf(
     Section(R.string.gestures_voice, R.string.gestures_voice_note, listOf(
         Gesture(LEFT, R.string.gesture_voice_erase, R.string.gesture_voice_erase_how),
         Gesture(DOWN, R.string.gesture_voice_line, R.string.gesture_voice_line_how),
+        Gesture(RIGHT, R.string.gesture_snippet_undo, R.string.gesture_snippet_undo_how),
     )),
     Section(R.string.gestures_editor, R.string.gestures_editor_note, listOf(
         Gesture(UP_DOWN, R.string.gesture_word, R.string.gesture_word_how),
+        Gesture(UP_DOWN, R.string.gesture_snippet_back, R.string.gesture_snippet_back_how),
         Gesture(SELECT, R.string.gesture_select, R.string.gesture_select_how),
         Gesture(SIDEWAYS, R.string.gesture_cursor, R.string.gesture_cursor_how),
     )),

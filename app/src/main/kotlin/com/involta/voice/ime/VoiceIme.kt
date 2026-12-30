@@ -692,6 +692,18 @@ class VoiceIme : InputMethodService(), KeySink {
         note(ic) { now -> inserted(text, ic.getSelectedText(0)?.toString().orEmpty(), now) }
     }
 
+    /** «Отправить» + пауза: после вставки текста выполнить действие отправки поля. */
+    fun sendDictated(ic: android.view.inputmethod.InputConnection, info: EditorInfo? = null) {
+        val i = info ?: editor ?: currentInputEditorInfo
+        val action = EnterRule.of(i?.imeOptions ?: 0, i?.inputType ?: 0)
+        val id = if (action.kind != EnterKind.NEW_LINE) action.actionId else EditorInfo.IME_ACTION_SEND
+        unhighlight()
+        ic.performEditorAction(id)
+        autoCapital()
+        render()
+        android.util.Log.i("VoiceKbdRu", "send: editor action $id")
+    }
+
     /** Текст поля для сверки; null — есть выделение. Поле не отдаёт весь текст — только перед курсором. */
     private fun fieldText(ic: android.view.inputmethod.InputConnection): com.involta.voice.words.EditJournal.Window? {
         if (!ic.getSelectedText(0).isNullOrEmpty()) return null

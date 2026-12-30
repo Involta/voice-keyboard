@@ -44,10 +44,13 @@ import java.lang.ref.WeakReference
 class RuEditorActivity : ComponentActivity() {
     companion object {
         private var current: WeakReference<RuEditorActivity>? = null
+        /** Мик нажали заново, пока окно редактора ещё висит в фоне: пересоздать с новой записью. */
+        @Volatile private var reopenRequested = false
 
         /** Открыть окно для поля [target] (мик клавиатуры); запись начинается сразу. */
         fun open(context: Context, target: PendingInsert.Field) {
             RuInsertBridge.openedFor = target
+            reopenRequested = true
             val intent = Intent(context, RuEditorActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -72,6 +75,10 @@ class RuEditorActivity : ComponentActivity() {
     private var editor: RuDictationEditor? = null
     private var target: PendingInsert.Field? = null
     private var closing = false
+    /** Пришли из фона/recents: черновик остался в этом же окне. */
+    private var fromBackground = false
+    /** За сессию окно побывало в фоне: под ним мог оказаться рабочий стол (recents), вернуть поле. */
+    private var wentBackground = false
     private val micDenied = mutableStateOf(false)
     private var micCallback: ((Boolean) -> Unit)? = null
     /** Между onResume и onPause: окно на переднем плане (фокус звука на Android 15). */
@@ -120,13 +127,15 @@ class RuEditorActivity : ComponentActivity() {
             }
         }
 
-        override fun deliver(text: String): Boolean {
+        override val targetInputType: Int get() = target?.inputType ?: 0
+
+        override fun deliver(text: String, send: Boolean): Boolean {
             val t = target
             if (t == null) {
                 RuInsertBridge.dropDraft(text, "no target")
                 return true
             }
-            RuInsertBridge.put(this@RuEditorActivity, t, text)
+            RuInsertBridge.put(this@RuEditorActivity, t, text, send)
             return true
         }
 
@@ -138,6 +147,7 @@ class RuEditorActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         overridePendingTransition(0, 0)
+        reopenRequested = false
         current = WeakReference(this)
         target = RuInsertBridge.openedFor
         RuColors.applyKeyboardTheme(this)
@@ -221,17 +231,48 @@ class RuEditorActivity : ComponentActivity() {
     private fun close() {
         if (closing) return
         closing = true
+        returnToTargetIfNeeded()
         finish()
+    }
+
+    /**
+     * После ухода в recents/домой под окном редактора может лежать рабочий стол, а не поле,
+     * из которого открыли диктовку. Возвращаем приложение-цель на передний план.
+     */
+    private fun returnToTargetIfNeeded() {
+        if (!wentBackground) return
+        val pkg = target?.packageName ?: return
+        if (pkg == packageName) return
+        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { startActivity(intent) }
+        Log.i("VoiceKbdRu", "editor activity: return to $pkg after background")
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        val next = RuInsertBridge.openedFor
+        val sameField = next != null && target != null && PendingInsert.matches(target!!, next)
+        // Вернулись в это же поле, пока окно висело в фоне: сохранить черновик и продолжить.
+        if (sameField && (fromBackground || reopenRequested)) {
+            target = next
+            reopenRequested = false
+            return
+        }
         RuInsertBridge.openedFor?.let { target = it }
+        // Мик нажали в другом поле (или окно было без черновика): начать новую диктовку.
+        if (fromBackground || reopenRequested) {
+            fromBackground = false
+            recreate()
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        val back = fromBackground
+        fromBackground = false
         resumedNow = true
+        if (back) editor?.onAppForeground()
     }
 
     override fun onPause() {
@@ -241,14 +282,12 @@ class RuEditorActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        // Окно ушло с экрана не по кнопке (домой, другое приложение): запись не продолжается,
-        // текст не сохраняется (черновиков нет).
+        // Ушли в recents/домой/другое приложение: запись ставится на паузу, черновик остаётся
+        // в этом же окне и не теряется при возврате.
         if (!isFinishing && !isChangingConfigurations) {
-            val ed = editor
-            if (ed != null && !ed.isInserted && ed.draftText.isNotEmpty()) {
-                RuInsertBridge.dropDraft(ed.draftText, "editor left the screen")
-            }
-            close()
+            fromBackground = true
+            wentBackground = true
+            editor?.onAppBackground()
         }
     }
 
@@ -279,12 +318,12 @@ object RuInsertBridge {
 
     fun fieldOf(info: EditorInfo?): PendingInsert.Field =
         PendingInsert.Field(info?.packageName, info?.fieldId ?: 0,
-            PendingInsert.isEditorField(info?.privateImeOptions))
+            PendingInsert.isEditorField(info?.privateImeOptions), info?.inputType ?: 0)
 
-    fun put(context: Context, target: PendingInsert.Field, text: String) {
+    fun put(context: Context, target: PendingInsert.Field, text: String, send: Boolean = false) {
         main.post {
-            pending.put(target, text, SystemClock.elapsedRealtime())
-            Log.i("VoiceKbdRu", "insert: waiting for ${target.packageName} (${text.length} chars)")
+            pending.put(target, text, SystemClock.elapsedRealtime(), send)
+            Log.i("VoiceKbdRu", "insert: waiting for ${target.packageName} (${text.length} chars, send=$send)")
             main.postDelayed({
                 pending.expire(SystemClock.elapsedRealtime())?.let { dropDraft(it, "field did not return") }
             }, TIMEOUT_MS + 50)
@@ -295,7 +334,8 @@ object RuInsertBridge {
     fun onStartInput(ime: InputMethodService, info: EditorInfo?) {
         if (!pending.isPending) return
         // Поле окна редактора (метка) не совпадает ни с какой целью — текст ждёт исходное поле.
-        val text = pending.onStartInput(fieldOf(info), SystemClock.elapsedRealtime()) ?: return
+        val ins = pending.take(fieldOf(info), SystemClock.elapsedRealtime()) ?: return
+        val text = ins.text
         // После того как клавиатура разберёт новое поле — иначе она может сбросить вставку.
         main.post {
             val ic = ime.currentInputConnection
@@ -304,8 +344,9 @@ object RuInsertBridge {
                 return@post
             }
             val ok = commitDraftText(ic, text) { (ime as? com.involta.voice.ime.VoiceIme)?.dictated(ic, it) }
+            if (ins.send && ok) (ime as? com.involta.voice.ime.VoiceIme)?.sendDictated(ic, info)
             // Только длина и приложение — текст в лог не пишем.
-            Log.i("VoiceKbdRu", "commitText once: ${text.length} chars into ${info?.packageName}, ok=$ok")
+            Log.i("VoiceKbdRu", "commitText once: ${text.length} chars into ${info?.packageName}, ok=$ok, send=${ins.send}")
         }
     }
 

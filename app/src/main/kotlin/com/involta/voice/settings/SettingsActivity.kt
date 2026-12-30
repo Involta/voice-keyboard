@@ -92,6 +92,8 @@ class SettingsActivity : ComponentActivity() {
     private val learned = mutableStateOf(false)
     /** Открыта «Справка по жестам». */
     private val gestureHelp = mutableStateOf(false)
+    /** Открыт экран «Сниппеты». */
+    private val snippets = mutableStateOf(false)
     /** «Словарь» менялся: модель перечитает hotwords один раз — при выходе из него или с экрана. */
     private var dictionaryChanged = false
 
@@ -125,7 +127,7 @@ class SettingsActivity : ComponentActivity() {
             MaterialTheme(colorScheme = scheme, typography = volkiTypography) {
                 Surface(Modifier.fillMaxSize()) {
                     // Возврат на экран, смена клавиатуры в системе, выход с подэкрана — нужен ли мастер.
-                    LaunchedEffect(resumes.intValue, dictionary.value, learned.value, suggestLog.value, gestureHelp.value) { checkSetup() }
+                    LaunchedEffect(resumes.intValue, dictionary.value, learned.value, suggestLog.value, gestureHelp.value, snippets.value) { checkSetup() }
                     // Мастер — только в портрете (280); настройки поворачиваются как обычно.
                     val inWizard = wizard.value != null
                     LaunchedEffect(inWizard) {
@@ -139,6 +141,7 @@ class SettingsActivity : ComponentActivity() {
                         gestureHelp.value -> Page.GESTURES
                         learned.value -> Page.LEARNED
                         suggestLog.value -> Page.LOG
+                        snippets.value -> Page.SNIPPETS
                         else -> Page.MAIN
                     }
                     androidx.compose.animation.AnimatedContent(page, label = "page", transitionSpec = {
@@ -162,7 +165,7 @@ class SettingsActivity : ComponentActivity() {
     }
 
     /** Экран настроек: главный, подэкраны, мастер. */
-    private enum class Page { MAIN, DICTIONARY, LEARNED, LOG, GESTURES, WIZARD }
+    private enum class Page { MAIN, DICTIONARY, LEARNED, LOG, GESTURES, SNIPPETS, WIZARD }
 
     @Composable
     private fun Page(p: Page) {
@@ -191,6 +194,8 @@ class SettingsActivity : ComponentActivity() {
                             { langs.forEach { l -> store(l)?.clear(); com.involta.voice.ime.LearnedStore.save(this, l) } }) { learned.value = false }
                     } else if (p == Page.GESTURES) {
                         GestureHelpScreen { gestureHelp.value = false }
+                    } else if (p == Page.SNIPPETS) {
+                        SnippetsScreen { snippets.value = false }
                     } else if (p == Page.LOG) {
                         SuggestLogScreen({ SuggestLogStore.lines(this) }, { SuggestLogStore.remove(this, it) }, { SuggestLogStore.clear(this) }) { suggestLog.value = false }
                     } else Screen()
@@ -235,6 +240,11 @@ class SettingsActivity : ComponentActivity() {
         var autocorrect by remember { mutableStateOf(prefs.autocorrect) }
         var gestures by remember { mutableStateOf(prefs.dictationGestures) }
         var musicPause by remember { mutableStateOf(prefs.musicPause) }
+        var numbers by remember { mutableStateOf(prefs.dictationNumbers) }
+        var send by remember { mutableStateOf(prefs.dictationSend) }
+        var sendWord by remember { mutableStateOf(prefs.dictationSendWord) }
+        var snippetsEnabled by remember { mutableStateOf(prefs.snippetsEnabled) }
+        val snippetCount = remember(snippets.value) { SnippetStore.all(this).size }
         val logSize = remember(suggestLog.value) { SuggestLogStore.size(this) }
         var picked by theme
         var probe by remember { mutableStateOf("") }
@@ -256,6 +266,30 @@ class SettingsActivity : ComponentActivity() {
             SwitchRow(stringResource(R.string.settings_music_pause), musicPause, stringResource(R.string.settings_music_pause_hint)) {
                 musicPause = it; prefs.musicPause = it
             }
+            Divider()
+            SwitchRow(stringResource(R.string.settings_numbers), numbers, stringResource(R.string.settings_numbers_hint)) {
+                numbers = it; prefs.dictationNumbers = it
+            }
+            Divider()
+            SwitchRow(stringResource(R.string.settings_send), send, stringResource(R.string.settings_send_hint)) {
+                send = it; prefs.dictationSend = it
+            }
+            if (send) {
+                OutlinedTextField(
+                    sendWord, { sendWord = it; prefs.dictationSendWord = it },
+                    Modifier.fillMaxWidth().padding(horizontal = 0.dp, vertical = 2.dp),
+                    label = { Text(stringResource(R.string.settings_send_word)) },
+                    placeholder = { Text(ru.voicelab.variants.DictationRewrite.SEND_COMMAND) },
+                    singleLine = true,
+                )
+                Hint(stringResource(R.string.settings_send_word_hint))
+            }
+            Divider()
+            SwitchRow(stringResource(R.string.settings_snippets), snippetsEnabled, stringResource(R.string.settings_snippets_hint)) {
+                snippetsEnabled = it; prefs.snippetsEnabled = it
+            }
+            Divider()
+            NavRow(stringResource(R.string.settings_snippets_list), stringResource(R.string.settings_snippets_list_hint, snippetCount)) { snippets.value = true }
             Divider()
             NavRow(stringResource(R.string.settings_suggest_log), stringResource(R.string.settings_suggest_log_hint, logSize)) { suggestLog.value = true }
             Divider()
@@ -359,7 +393,7 @@ class SettingsActivity : ComponentActivity() {
      * повторится при выходе с него. Идущий мастер не трогается.
      */
     private fun checkSetup() {
-        if (wizard.value != null || dictionary.value || learned.value || suggestLog.value || gestureHelp.value) return
+        if (wizard.value != null || dictionary.value || learned.value || suggestLog.value || gestureHelp.value || snippets.value) return
         // Не хватает файлов (обновление со сборки с моделями в APK, новая версия в files.txt) — починка
         // с шагом загрузки недостающего. Пока SetupFiles не проверил файлы — считается, что хватает.
         val files = SetupFiles.get(this)
