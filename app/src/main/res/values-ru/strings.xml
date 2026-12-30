@@ -70,6 +70,7 @@
     <string name="wizard_done_title">Всё готово</string>
     <string name="wizard_done_text">Клавиатура включена, модели загружены.</string>
     <string name="wizard_done_button">Открыть настройки</string>
+    <string name="wizard_probe_hint">Нажмите на поле, затем микрофон на клавиатуре: надиктуйте фразу</string>
     <!-- Экран диктовки -->
     <string name="dictation_speak">Говорите…</string>
     <string name="dictation_loading">Загрузка модели… говорите, звук не потеряется</string>

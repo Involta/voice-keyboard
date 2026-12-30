@@ -14,7 +14,7 @@ import android.widget.LinearLayout
  * навигации, тем же цветом.
  */
 @SuppressLint("ViewConstructor")
-class KeyboardFrame(context: Context, val toolbar: ToolbarView, val pad: KeyPadView) : LinearLayout(context) {
+class KeyboardFrame(context: Context, val toolbar: ToolbarView, val pad: KeyPadView, inline: View? = null) : LinearLayout(context) {
     private val content = FrameLayout(context)
     private var panel: View? = null
     private val shape = android.graphics.drawable.GradientDrawable()
@@ -22,6 +22,8 @@ class KeyboardFrame(context: Context, val toolbar: ToolbarView, val pad: KeyPadV
     init {
         orientation = VERTICAL
         background = shape
+        // Полоса inline-подсказок автозаполнения (issue #10) — над клавишами; пустая не видна.
+        inline?.let { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)) }
         addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         content.addView(pad, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
@@ -133,6 +135,52 @@ class KeyboardFrame(context: Context, val toolbar: ToolbarView, val pad: KeyPadV
     }
 
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        applyInsets(insets)
+        return insets
+    }
+
+    /**
+     * Отступы под полосу навигации — сразу, не дожидаясь onApplyWindowInsets: после скрытия и
+     * поворота экрана первый замер окна проходит раньше, чем приходят insets, и окно остаётся
+     * высотой без отступа (issue #11). Свежие отступы в портрете — у currentWindowMetrics и
+     * rootWindowInsets: после поворота root бывает старым (0), а currentWindowMetrics на первом
+     * показе нового процесса иногда ещё не знает отступ; берётся больший, а если оба 0 — высота
+     * полосы навигации из ресурсов системы. В альбомной полосу навигации система уже вырезает
+     * из ширины окна, и боковые отступы из metrics лишние.
+     */
+    fun syncWindowInsets() {
+        val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        var bottom = 0
+        var got = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val m = runCatching {
+                context.getSystemService(android.view.WindowManager::class.java)?.currentWindowMetrics?.windowInsets
+            }.getOrNull()
+            if (m != null) {
+                bottom = m.getInsets(WindowInsets.Type.navigationBars()).bottom
+                got = true
+            }
+        }
+        if (!got) {
+            val r = rootWindowInsets
+            if (r != null) {
+                bottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) r.getInsets(WindowInsets.Type.navigationBars()).bottom
+                    else @Suppress("DEPRECATION") r.systemWindowInsetBottom
+                got = true
+            }
+        }
+        if (!landscape && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val r = rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: 0
+            if (r > bottom) bottom = r
+            if (bottom == 0) {
+                val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+                if (id > 0) bottom = resources.getDimensionPixelSize(id)
+            }
+        }
+        applyNav(0, 0, bottom)
+    }
+
+    private fun applyInsets(insets: WindowInsets) {
         // Окно клавиатуры доходит до низа экрана: всё — над полосой навигации. Вырез камеры не
         // учитывается: клавиатура — на всю ширину экрана. Сбоку отступ только под полосу
         // навигации с кнопками, если система поставила её сбоку (в альбомной).
@@ -140,10 +188,11 @@ class KeyboardFrame(context: Context, val toolbar: ToolbarView, val pad: KeyPadV
             insets.getInsets(WindowInsets.Type.navigationBars())
         else null
         val bottom = nav?.bottom ?: @Suppress("DEPRECATION") insets.systemWindowInsetBottom
-        val left = nav?.left ?: 0
-        val right = nav?.right ?: 0
+        applyNav(nav?.left ?: 0, nav?.right ?: 0, bottom)
+    }
+
+    private fun applyNav(left: Int, right: Int, bottom: Int) {
         if (paddingBottom != bottom || paddingLeft != left || paddingRight != right) setPadding(left, 0, right, bottom)
         pad.bottomInset = bottom.toFloat()
-        return insets
     }
 }

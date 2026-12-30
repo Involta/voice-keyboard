@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Фон плашки inline-подсказки: тёмная пилюля, как клавиша (тёмная тема). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#FF46474C" />
+    <corners android:radius="22dp" />
+</shape>

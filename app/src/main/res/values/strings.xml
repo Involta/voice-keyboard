@@ -73,6 +73,7 @@
     <string name="wizard_done_title">All set</string>
     <string name="wizard_done_text">The keyboard is on and the models are downloaded.</string>
     <string name="wizard_done_button">Open Settings</string>
+    <string name="wizard_probe_hint">Tap the field, then the mic on the keyboard and dictate a phrase</string>
     <!-- Экран диктовки -->
     <string name="dictation_speak">Speak now…</string>
     <string name="dictation_loading">Loading model… keep talking, nothing will be lost</string>
