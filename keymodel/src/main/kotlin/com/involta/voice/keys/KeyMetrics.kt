@@ -80,8 +80,8 @@ class KeyMetrics(val width: Float) {
     fun iconsHeight(bottomInset: Float = 0f): Float =
         iconTopGap - gapY / 2f + iconDiameter + maxOf(iconBottomGap - bottomInset, keyHeight * 0.15f)
 
-    /** Вся полоса входит в поле клавиш, системный отступ лежит за её нижней границей. */
-    data class IconStrip(val top: Float, val bottom: Int, private val width: Float) {
+    /** Касания заканчиваются на [bottom]. Оставшееся до [padHeight] место занимает система. */
+    data class IconStrip(val top: Float, val bottom: Int, val padHeight: Int, private val width: Float) {
         val centerY = (top + bottom) / 2f
 
         /** Правые 3/8 полосы. Видимая плашка подсказки внутри неё имеет приоритет. */
@@ -89,10 +89,13 @@ class KeyMetrics(val width: Float) {
             y >= top && y < bottom && x >= width * 5f / 8f && x < width
     }
 
-    fun iconStrip(digitsRow: Boolean, bottomInset: Float, density: Float): IconStrip {
+    /** Рамка уже отвела [bottomInset] пикселей. Добавляем только недостающую часть [systemBottom]. */
+    fun iconStrip(digitsRow: Boolean, bottomInset: Float, density: Float, systemBottom: Float = 0f): IconStrip {
+        val inset = maxOf(bottomInset, systemBottom)
         val top = gapY / 2f + rowsHeight(digitsRow)
         val minBottom = kotlin.math.ceil(top + MIN_ICON_STRIP_DP * density).toInt()
-        return IconStrip(top, maxOf(padHeight(digitsRow, bottomInset).toInt(), minBottom), width)
+        val bottom = maxOf(padHeight(digitsRow, inset).toInt(), minBottom)
+        return IconStrip(top, bottom, bottom + (inset - bottomInset).toInt(), width)
     }
 
     companion object {

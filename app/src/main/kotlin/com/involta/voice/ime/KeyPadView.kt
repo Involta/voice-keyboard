@@ -6,10 +6,12 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import com.involta.voice.keys.Cell
 import com.involta.voice.keys.EnterKind
 import com.involta.voice.keys.Grid
@@ -78,9 +80,26 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
     var digitsRow = true
         set(value) { if (field != value) { field = value; requestLayout() } }
 
-    /** Место снизу под системную панель, в пикселях. В область нажатия не входит. */
+    /** Отступ снизу, уже выделенный рамкой клавиатуры, в пикселях. */
     var bottomInset = 0f
         set(value) { if (field != value) { field = value; requestLayout() } }
+
+    /** В портрете системный переключатель клавиатур может быть выше полосы навигации. */
+    private var systemBottom = 0f
+
+    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Landscape.shortSideDp(resources) == null) {
+            val bars = WindowInsets.Type.systemBars() or WindowInsets.Type.mandatorySystemGestures()
+            val bottom = maxOf(insets.getInsets(bars).bottom, rootWindowInsets?.getInsets(bars)?.bottom ?: 0).toFloat()
+            if (systemBottom != bottom) {
+                systemBottom = bottom
+                requestLayout()
+            }
+            // При смене режима навигации отступ иногда приходит между первым замером и разметкой.
+            if (measuredHeight > 0 && !isLaidOut && isLayoutRequested) post { requestLayout() }
+        }
+        return super.onApplyWindowInsets(insets)
+    }
 
     var micVisible = true
         set(value) { field = value; invalidate() }
@@ -147,16 +166,19 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
 
     /** Высота поля клавиш при ширине [width], px. */
     fun heightFor(width: Int): Int = Landscape.of(resources, width)?.padHeight(digitsRow, bottomInset)?.toInt()
-        ?: KeyMetrics(width.toFloat()).iconStrip(digitsRow, bottomInset, dp).bottom
+        ?: KeyMetrics(width.toFloat()).iconStrip(digitsRow, bottomInset, dp, systemBottom).padHeight
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         setMeasuredDimension(w, heightFor(w))
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        metrics = KeyMetrics(w.toFloat())
-        land = Landscape.of(resources, w)
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        if (changed) {
+            metrics = KeyMetrics(width.toFloat())
+            land = Landscape.of(resources, width)
+        }
+        // При смене отступа граница касаний может сдвинуться и при прежней высоте поля.
         placeKeys()
     }
 
@@ -182,7 +204,7 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
         }
         val first = rows.firstOrNull()?.top ?: 0f
         bandBottom = if (first > m.gapY) first else 0f
-        val strip = m.iconStrip(digitsRow, bottomInset, dp)
+        val strip = m.iconStrip(digitsRow, bottomInset, dp, systemBottom)
         iconStrip = strip
         val d = m.iconDiameter
         val iconTop = strip.centerY - d / 2f

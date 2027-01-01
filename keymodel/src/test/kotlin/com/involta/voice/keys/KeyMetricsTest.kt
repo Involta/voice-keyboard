@@ -71,6 +71,21 @@ class KeyMetricsTest {
     }
 
     @Test
+    fun panelSpaceIsReservedOnlyOnceWhenFrameInsetsChange() {
+        val m = KeyMetrics(720f)
+        val full = m.iconStrip(true, 108f, 2.25f)
+        // Рамка может уточнить свой отступ после показа клавиатуры.
+        for (reserved in listOf(0, 54, 108)) {
+            val strip = m.iconStrip(true, reserved.toFloat(), 2.25f, systemBottom = 108f)
+            assertEquals(full.padHeight + 108, strip.padHeight + reserved)
+            assertEquals(full.centerY, strip.centerY, 0f)
+            assertFalse(strip.hitsMic(m.micCenterX, strip.bottom.toFloat()))
+            assertFalse(strip.hitsMic(m.micCenterX, strip.bottom + 1f))
+        }
+        assertEquals(full, m.iconStrip(true, 108f, 2.25f, systemBottom = 54f))
+    }
+
+    @Test
     fun micTargetStaysBetweenEnterAndSystemPanel() {
         for ((w, dp) in listOf(720f to 2.25f, 1080f to 2.75f, 1272f to 3.5f, 1440f to 3f)) {
             val m = KeyMetrics(w)
