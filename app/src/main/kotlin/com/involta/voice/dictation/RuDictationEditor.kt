@@ -2,6 +2,7 @@ package com.involta.voice.dictation
 
 import androidx.compose.ui.res.stringResource
 import com.involta.voice.edit.DrumCursor
+import com.involta.voice.words.EditJournal
 import com.involta.voice.edit.WordGesture.Kind as GestureKind
 
 import android.content.Context
@@ -34,8 +35,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -61,6 +65,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -76,6 +81,9 @@ import androidx.compose.ui.graphics.luminance
 import android.widget.EditText
 import com.involta.voice.R
 import ru.voicelab.variants.DictationComposer
+import ru.voicelab.variants.DictationRules
+import ru.voicelab.variants.WordSpan
+import ru.voicelab.variants.findWords
 import java.io.File
 
 /** Цвета редактора: светлая или тёмная схема по теме клавиатуры из настроек. */
@@ -158,6 +166,15 @@ class RuDictationState private constructor(context: Context) {
         { RuEngineConfig.terms(context) },
         ru.voicelab.variants.PersonalCorrections(PrefsCorrectionStore(context))
     )
+
+    // При отсутствии свойства Emoji в системной ICU не прерываем диктовку.
+    private val emojiSet by lazy {
+        try { android.icu.text.UnicodeSet("[:Emoji:]").freeze() }
+        catch (_: IllegalArgumentException) { null }
+    }
+
+    /** Правила диктовки меняются только по явному действию пользователя. */
+    val rules = DictationRules(PrefsCorrectionStore(context, "voicelab_dictation_rules")) { emojiSet?.contains(it) == true }
 
     /** Личный список hotwords: исправление подтверждено 2 раза → слово в списке (до 200). */
     val learned = ru.voicelab.variants.LearnedHotwords(PrefsCorrectionStore(context, "voicelab_hotwords"))
@@ -334,6 +351,10 @@ class RuDictationEditor(
     private var discarded = false
     private var insertAfterFinal = false
 
+    // Предложение сохранить конкретную ручную правку. Любое следующее изменение пересчитывает его.
+    private var offeredRule by mutableStateOf<DictationRules.Rule?>(null)
+    private var autoChanges by mutableStateOf(0)
+
     /** Поле редактора: после переноса строки клавиатура не ставит заглавную (в начале поля и после точки — как обычно). */
     private val editText: EditText = object : EditText(context) {
         override fun performLongClick(): Boolean {
@@ -415,6 +436,10 @@ class RuDictationEditor(
                 // Клавиатура только подсветила слово (подсказка ✦): текст тот же — не правка.
                 if (replacedText != null && replacedText == s?.subSequence(start, start + count)?.toString()) return
                 if (!applyingText && phase.value == Phase.Recording) typedWhileRecording(s?.toString().orEmpty(), start, before, count)
+                autoChanges = 0
+                offeredRule = if (!applyingText && phase.value == Phase.Editing && s != null) {
+                    ruleForEdit(s, start, count)
+                } else null
             }
             override fun afterTextChanged(s: Editable?) {
                 empty.value = s.isNullOrEmpty()
@@ -734,6 +759,7 @@ class RuDictationEditor(
                 catching = wasFlinging
                 catchY = ev.y
                 finishPendingReplace()
+                offeredRule = null
                 if (!wasFlinging && startWordTouch(ev)) {
                     velocity?.recycle(); velocity = null
                     return true
@@ -954,6 +980,14 @@ class RuDictationEditor(
         android.util.Log.i("VoiceKbdRu", "drum: replacement remembered (${state.variants.personal.size} total)")
     }
 
+    /** Только набор вместо выделения. Обычный ввод не предлагает создать правило. */
+    private fun ruleForEdit(text: CharSequence, start: Int, count: Int): DictationRules.Rule? {
+        val p = pendingReplace ?: return null
+        val end = p.start + p.original.length + text.length - p.lengthBefore
+        if (start < p.start || start + count > end || end <= p.start || end > text.length) return null
+        return DictationRules.rule(p.original, text.subSequence(p.start, end).toString())
+    }
+
     /** Высота экрана в px: край экрана для хода барабана. */
     @Suppress("DEPRECATION")
     private fun screenHeight(): Int {
@@ -1071,6 +1105,7 @@ class RuDictationEditor(
                 replaceDraft(from, to, v.text)
                 state.variants.personal.remember(original, v.text)
                 confirmCorrection(original, v.text)
+                offeredRule = DictationRules.rule(original, v.text)
                 // В лог — только вид варианта; термин из словаря, не текст пользователя.
                 val what = if (v.kind == ru.voicelab.variants.VariantKind.TERM) " term=${v.text}" else ""
                 android.util.Log.i("VoiceKbdRu", "drum: applied ${v.kind.name.lowercase()}$what, words ${v.toWord - v.fromWord + 1}")
@@ -1155,7 +1190,8 @@ class RuDictationEditor(
         val debugDraft = RuDebugDraft.take(context)
         // Черновиков нет: новая диктовка всегда с пустого поля.
         if (debugDraft != null) {
-            enterEditing(debugDraft)
+            // Отладочная активность имитирует финальный результат без обращения к микрофону.
+            onFinal(RuDraftText(debugDraft, "", words = listOf(debugDraft)))
         } else if (!dictation.hasPermission()) {
             enterEditing(prefix)
             when (host.takeMicResult()) {
@@ -1277,20 +1313,27 @@ class RuDictationEditor(
     override fun onFinal(text: RuDraftText) {
         // Итог целиком, потом ждущие переносы — по времени в нём.
         update(text)
-        composer.resolveAll()
+        val result = composer.finish(state.rules)
         breakWaiting.value = false
-        val t = composer.view().text
-        val sb = StringBuilder(t)
-        val cursor = sb.length
-        if (t != prefix && t.isNotEmpty() && suffix.isNotEmpty() && !suffix.first().isWhitespace() && !t.last().isWhitespace()) sb.append(' ')
-        sb.append(suffix)
+        fun withSuffix(t: String): String {
+            val space = t != prefix && t.isNotEmpty() && suffix.isNotEmpty() &&
+                !suffix.first().isWhitespace() && !t.last().isWhitespace()
+            return t + (if (space) " " else "") + suffix
+        }
+        val final = withSuffix(result.text)
         // Текста нет и нажали «Далее» — редактор просто закрывается; на паузе остаётся открытым.
-        if (sb.isBlank() && insertAfterFinal) {
+        if (final.isBlank() && insertAfterFinal) {
             android.util.Log.i("VoiceKbdRu", "final: empty draft, closing editor")
             discard()
             return
         }
-        enterEditing(sb.toString(), cursor)
+        // Отдельный шаг журнала возвращает исходную диктовку, сохраняя правила на будущее.
+        if (result.text != result.original && phase.value != Phase.Editing) {
+            val original = withSuffix(result.original)
+            recordChange(draftBefore, original, result.original.length)
+            enterEditing(final, result.text.length, before = original)
+            autoChanges = result.count
+        } else enterEditing(final, result.text.length)
         if (insertAfterFinal) insert()
     }
 
@@ -1310,12 +1353,12 @@ class RuDictationEditor(
         editText.post { editText.bringPointIntoView(editText.selectionEnd.coerceAtLeast(0)) }
     }
 
-    private fun enterEditing(finalText: String, cursor: Int = finalText.length) {
+    private fun enterEditing(finalText: String, cursor: Int = finalText.length, before: String = draftBefore) {
         if (phase.value == Phase.Editing) return
         phase.value = Phase.Editing
         editText.hint = context.getString(R.string.dictation_text_hint)
         setDraft(finalText, cursor)
-        recordChange(draftBefore, finalText, cursor)
+        recordChange(before, finalText, cursor)
         overrideInput()
         setKeyboardVisible(true)
     }
@@ -1460,6 +1503,54 @@ class RuDictationEditor(
         if (DraftUndo.current === draftUndo) DraftUndo.current = null
     }
 
+    /** Отменяем одним шагом только автоматические замены последней записи. */
+    private fun undoReplacements() {
+        if (autoChanges == 0 || phase.value != Phase.Editing || inserted || discarded) return
+        val journal = draftUndo.journal
+        val text = editText.text.toString()
+        val window = EditJournal.Window(text, 0, editText.selectionEnd)
+        val undo = journal.left(window) { null } as? EditJournal.Left.Undo ?: return
+        val c = undo.change
+        pendingReplace = null
+        setDraft(text.replaceRange(c.at - c.erase, c.at, c.insert), c.at - c.erase + c.insert.length)
+        journal.applied(c, SystemClock.uptimeMillis())
+    }
+
+    @Composable
+    private fun ReplacementActions() {
+        val rule = offeredRule
+        if (rule == null && autoChanges == 0) return
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            if (rule == null) {
+                Button(::undoReplacements, colors = ButtonDefaults.buttonColors(RuColors.Button, RuColors.ButtonIcon)) {
+                    Text(stringResource(R.string.rules_undo, autoChanges), fontFamily = RuFonts.family)
+                }
+            } else {
+                val existing = state.rules.lookup(rule.source)
+                var saved by remember(rule, existing) { mutableStateOf(existing?.target == rule.target) }
+                Text(rule.source + " → " + rule.target, Modifier.weight(1f).padding(end = 8.dp),
+                    fontFamily = RuFonts.family, fontSize = 16.sp, color = RuColors.Text,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (saved) {
+                    Text(stringResource(R.string.rules_saved), Modifier.padding(vertical = 12.dp),
+                        color = RuColors.Text, fontFamily = RuFonts.family)
+                } else {
+                    Button({
+                        if (offeredRule != rule || phase.value != Phase.Editing || inserted || discarded) return@Button
+                        finishPendingReplace()
+                        state.rules.save(rule)
+                        saved = true
+                    }, Modifier.widthIn(max = 190.dp),
+                        colors = ButtonDefaults.buttonColors(Color(0xFF126AC4), Color.White)) {
+                        Text(stringResource(if (existing == null) R.string.rules_always else R.string.rules_update),
+                            fontFamily = RuFonts.family)
+                    }
+                }
+            }
+        }
+    }
+
     /** Содержимое редактора. */
     @Composable
     fun Content() {
@@ -1516,6 +1607,8 @@ class RuDictationEditor(
                     CircleButton(R.drawable.vk_next, stringResource(R.string.dictation_next), RuColors.Blue, RuColors.OnBlue, enabled = !inserted, scale = SIDE_BUTTONS) { insert() }
                 }
             }
+
+            if (ph == Phase.Editing) ReplacementActions()
 
             // Строка кнопок снизу — кроме альбомной правки (там кнопки по бокам текста).
             if (!side && ph != Phase.Editing) {

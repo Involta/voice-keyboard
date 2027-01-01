@@ -84,6 +84,7 @@ class SettingsActivity : ComponentActivity() {
     private val micRequest = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
         resumes.intValue++
     }
+    private val replacements = mutableStateOf(false)
     /** Открыт экран «Словарь». */
     private val dictionary = mutableStateOf(false)
     /** Открыт экран «Лог автозамены». */
@@ -101,9 +102,15 @@ class SettingsActivity : ComponentActivity() {
         com.involta.voice.dictation.RuDictationState.get(this).engine.requestReload()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("replacements", replacements.value)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        replacements.value = savedInstanceState?.getBoolean("replacements") == true
         prefs = KeyboardPrefs(this)
         theme.value = prefs.theme
         checkSetup()
@@ -125,7 +132,7 @@ class SettingsActivity : ComponentActivity() {
             MaterialTheme(colorScheme = scheme, typography = volkiTypography) {
                 Surface(Modifier.fillMaxSize()) {
                     // Возврат на экран, смена клавиатуры в системе, выход с подэкрана — нужен ли мастер.
-                    LaunchedEffect(resumes.intValue, dictionary.value, learned.value, suggestLog.value, gestureHelp.value) { checkSetup() }
+                    LaunchedEffect(resumes.intValue, replacements.value, dictionary.value, learned.value, suggestLog.value, gestureHelp.value) { checkSetup() }
                     // Мастер — только в портрете (280); настройки поворачиваются как обычно.
                     val inWizard = wizard.value != null
                     LaunchedEffect(inWizard) {
@@ -135,6 +142,7 @@ class SettingsActivity : ComponentActivity() {
                     // Подэкраны — стандартным сдвигом: вперёд — справа налево, назад — обратно.
                     val page = when {
                         wizard.value != null -> Page.WIZARD
+                        replacements.value -> Page.REPLACEMENTS
                         dictionary.value -> Page.DICTIONARY
                         gestureHelp.value -> Page.GESTURES
                         learned.value -> Page.LEARNED
@@ -162,12 +170,16 @@ class SettingsActivity : ComponentActivity() {
     }
 
     /** Экран настроек: главный, подэкраны, мастер. */
-    private enum class Page { MAIN, DICTIONARY, LEARNED, LOG, GESTURES, WIZARD }
+    private enum class Page { MAIN, REPLACEMENTS, DICTIONARY, LEARNED, LOG, GESTURES, WIZARD }
 
     @Composable
     private fun Page(p: Page) {
                     if (p == Page.WIZARD) Wizard()
-                    else if (p == Page.DICTIONARY) {
+                    else if (p == Page.REPLACEMENTS) {
+                        ReplacementsScreen(com.involta.voice.dictation.RuDictationState.get(this).rules, resumes.intValue) {
+                            replacements.value = false
+                        }
+                    } else if (p == Page.DICTIONARY) {
                         // Тот же список, что у диктовки (одно состояние на процесс).
                         val state = com.involta.voice.dictation.RuDictationState.get(this)
                         val source = remember {
@@ -255,6 +267,10 @@ class SettingsActivity : ComponentActivity() {
             Divider()
             SwitchRow(stringResource(R.string.settings_music_pause), musicPause, stringResource(R.string.settings_music_pause_hint)) {
                 musicPause = it; prefs.musicPause = it
+            }
+            Divider()
+            NavRow(stringResource(R.string.settings_replacements), stringResource(R.string.settings_replacements_hint)) {
+                replacements.value = true
             }
             Divider()
             NavRow(stringResource(R.string.settings_suggest_log), stringResource(R.string.settings_suggest_log_hint, logSize)) { suggestLog.value = true }
@@ -359,7 +375,7 @@ class SettingsActivity : ComponentActivity() {
      * повторится при выходе с него. Идущий мастер не трогается.
      */
     private fun checkSetup() {
-        if (wizard.value != null || dictionary.value || learned.value || suggestLog.value || gestureHelp.value) return
+        if (wizard.value != null || replacements.value || dictionary.value || learned.value || suggestLog.value || gestureHelp.value) return
         // Не хватает файлов (обновление со сборки с моделями в APK, новая версия в files.txt) — починка
         // с шагом загрузки недостающего. Пока SetupFiles не проверил файлы — считается, что хватает.
         val files = SetupFiles.get(this)

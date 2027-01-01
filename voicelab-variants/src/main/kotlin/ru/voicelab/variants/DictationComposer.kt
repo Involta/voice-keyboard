@@ -1,5 +1,7 @@
 package ru.voicelab.variants
 
+import java.util.BitSet
+
 /**
  * Текст одной диктовки поверх потоковой гипотезы распознавания.
  *
@@ -25,6 +27,9 @@ class DictationComposer(prefix: String = "") {
     data class View(val text: String, val highlightStart: Int, val highlightEnd: Int)
 
     private val committed = StringBuilder(prefix)
+    // Речь и автоматические пробелы между словами. Префикс, набор и метки остаются вне маски.
+    private val speech = BitSet()
+
     private var boundary = 0
     private var words: List<String> = emptyList()
     /** Начало каждого слова гипотезы по меткам модели, секунды от начала записи; пусто — времени нет. */
@@ -75,6 +80,7 @@ class DictationComposer(prefix: String = "") {
             caseAfterErase = caseOf(committed.substring(end, wordEnd))
             while (end > 0 && committed[end - 1] == ' ') end--
         }
+        speech.clear(end, committed.length)
         committed.setLength(end)
         highlightBeforeCursor = true
         return view()
@@ -93,6 +99,7 @@ class DictationComposer(prefix: String = "") {
         freeze()
         var end = committed.length
         while (end > 0 && committed[end - 1] == ' ') end--
+        speech.clear(end, committed.length)
         committed.setLength(end)
         committed.append('\n')
         highlightBeforeCursor = false
@@ -118,7 +125,8 @@ class DictationComposer(prefix: String = "") {
      */
     fun insertAt(pos: Int, text: String): View {
         if (pos > committed.length) freeze()
-        committed.insert(pos.coerceIn(0, committed.length), text)
+        val at = pos.coerceIn(0, committed.length)
+        manualEdit(at, at, text)
         highlightBeforeCursor = false
         return view()
     }
@@ -126,10 +134,30 @@ class DictationComposer(prefix: String = "") {
     /** Текст перед курсором правили иначе (стёрли, заменили): закрепить его как есть. */
     fun replaceText(text: String): View {
         freeze()
-        committed.setLength(0)
-        committed.append(text)
+        val left = committed.commonPrefixWith(text).length
+        val right = minOf(committed.commonSuffixWith(text).length, minOf(committed.length, text.length) - left)
+        manualEdit(left, committed.length - right, text.substring(left, text.length - right))
         highlightBeforeCursor = false
         return view()
+    }
+
+    private fun manualEdit(start: Int, end: Int, replacement: String) {
+        val tail = speech.get(end, committed.length)
+        speech.clear(start, committed.length)
+        var i = tail.nextSetBit(0)
+        while (i >= 0) {
+            speech.set(start + replacement.length + i)
+            i = tail.nextSetBit(i + 1)
+        }
+        committed.replace(start, end, replacement)
+    }
+
+    /** На паузе или при вставке. В потоке оставляем гипотезу и временные метки без правок. */
+    fun finish(rules: DictationRules): DictationRules.Result {
+        resolveAll()
+        val spoken = speech.clone() as BitSet
+        val original = compose(spoken)
+        return rules.apply(original, spoken)
     }
 
     /**
@@ -217,7 +245,7 @@ class DictationComposer(prefix: String = "") {
     private fun commitMark(m: Mark) {
         val k = maxOf(splitAt(m.atS), boundary)
         val text = StringBuilder(committed)
-        appendWords(text, boundary, k)
+        appendWords(text, boundary, k, track = speech)
         committed.setLength(0)
         committed.append(text)
         if (words.subList(boundary.coerceAtMost(k), k).any { it.isNotBlank() }) caseAfterErase = null
@@ -241,29 +269,31 @@ class DictationComposer(prefix: String = "") {
     private fun hasLive(): Boolean = words.drop(boundary).any { it.isNotBlank() }
 
     /** Показанный текст: [committed], слова гипотезы после границы и ждущие метки между ними по времени. */
-    private fun compose(): String {
+    private fun compose(track: BitSet? = null): String {
         val out = StringBuilder(committed)
         var i = boundary
         var first = true
         for (m in pending) {
             val k = maxOf(splitAt(m.atS), i)
-            if (appendWords(out, i, k, first)) first = false
+            if (appendWords(out, i, k, first, track)) first = false
             appendMark(out, m.text)
             i = k
         }
-        appendWords(out, i, words.size, first)
+        appendWords(out, i, words.size, first, track)
         return out.toString()
     }
 
     /** Слова гипотезы [from, until) через пробел; [first] — первое слово диктовки (регистр после ⌫). true — что-то добавлено. */
-    private fun appendWords(out: StringBuilder, from: Int, until: Int, first: Boolean = true): Boolean {
+    private fun appendWords(out: StringBuilder, from: Int, until: Int, first: Boolean = true, track: BitSet? = null): Boolean {
         var isFirst = first
         var added = false
         for (i in from until until) {
             val w = words[i]
             if (w.isBlank()) continue
+            val start = out.length
             if (out.isNotEmpty() && !out.last().isWhitespace() && out.last() !in NO_SPACE_AFTER) out.append(' ')
             out.append(if (isFirst) applyCase(w, caseAfterErase) else w)
+            track?.set(start, out.length)
             isFirst = false
             added = true
         }
@@ -282,7 +312,7 @@ class DictationComposer(prefix: String = "") {
 
     /** Всё показанное (с ждущими метками) — в [committed]. */
     private fun freeze() {
-        val text = compose()
+        val text = compose(speech)
         committed.setLength(0)
         committed.append(text)
         if (words.drop(boundary).any { it.isNotBlank() }) caseAfterErase = null
