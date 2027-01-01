@@ -84,6 +84,15 @@
     <string name="dictation_new_line">New line</string>
     <string name="drum_delete">Delete</string>
     <string name="drum_replace">Replace</string>
+    <string name="word_current">Current</string>
+    <string name="word_original">Original</string>
+    <string name="word_keep">Keep “%1$s”</string>
+    <string name="word_return">Restore “%1$s”</string>
+    <string name="word_delete">Delete “%1$s”</string>
+    <string name="word_edit">Replace “%1$s”</string>
+    <string name="word_preview">“%1$s” → “%2$s”</string>
+    <string name="word_menu_hint">Hold a word and slide up or down</string>
+    <string name="word_menu_typing">Type the replacement</string>
     <string name="mic_denied">No microphone access. Allow it in Settings.</string>
     <string name="mic_open_settings">Open Settings</string>
     <string name="error_model_not_downloaded">the speech model isn’t downloaded yet: open Settings and finish the download step</string>
@@ -164,7 +173,7 @@
     <string name="gestures_editor">Voice input editor</string>
     <string name="gestures_editor_note">When recording is paused. Keyboard gestures work here too</string>
     <string name="gesture_word">Replace a word</string>
-    <string name="gesture_word_how">Drag up or down on a word and lift on the one you want</string>
+    <string name="gesture_word_how">While paused, tap to place the cursor. Hold a word or swipe up or down on it, then release on the option you want. Release without moving or return to the starting row to keep the text unchanged. To undo a change, tap Restore or select the row marked Original.</string>
     <string name="gesture_select">Select words</string>
     <string name="gesture_select_how">Drag sideways from a word</string>
     <string name="gestures_words">Dictionary and Corrections</string>

@@ -206,6 +206,22 @@ class EditJournal(private val limit: Int = LIMIT) {
         move(caretAfter, now)
     }
 
+    /** Начать замену выделения с нового шага и запомнить границу истории. */
+    fun beginReplacement(): Step? {
+        sealed = true
+        return done.lastOrNull()
+    }
+
+    /** Проверенная редактором ручная замена, в том числе несколько слов, отменяется целиком. */
+    fun finishReplacement(previous: Step?, before: String, after: String, cursor: Int, now: Long) {
+        while (done.isNotEmpty() && done.last() !== previous) done.removeLast()
+        if (before == after) {
+            move(cursor, now)
+            return
+        }
+        changed(before, after, cursor, now)
+    }
+
     /** Курсор неизвестен (поле получили заново), шаги остаются. */
     fun lost() {
         sealed = true

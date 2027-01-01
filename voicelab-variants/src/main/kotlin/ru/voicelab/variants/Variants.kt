@@ -147,6 +147,17 @@ class PersonalCorrections(private val store: CorrectionStore) {
         store.save(serialize())
     }
 
+    /** Отменённый выбор не должен поднимать подсказку выше прежних исправлений. */
+    fun undoChoice(original: String, replacement: String) {
+        val from = norm(original)
+        val values = map[from] ?: return
+        val to = replacement.trim()
+        val count = values[to] ?: return
+        if (count > 1) values[to] = count - 1 else values.remove(to)
+        if (values.isEmpty()) map.remove(from)
+        store.save(serialize())
+    }
+
     private fun serialize(): String = buildString {
         for ((from, m) in map) for ((to, n) in m) {
             append(from).append('\t').append(to.replace('\t', ' ').replace('\n', ' ')).append('\t').append(n).append('\n')

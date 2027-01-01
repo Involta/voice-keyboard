@@ -16,7 +16,7 @@
 - Hotwords: a terms dictionary and your personal words help rare words and names get recognized correctly.
 - While recording: ⌫ erases the last word, ↵ breaks the line at the moment it is pressed, double space adds a period, and recording can be paused.
 - After "Stop" you can edit the text with the keyboard. "Next" inserts it into the original field.
-- Variant drum in edit mode: drag up or down on any word to see its word forms and replacements.
+- While paused, hold a word or drag up or down on it to see word forms and replacements.
 
 **Keyboard**
 - Suggestions and autocorrect in Russian and English. The Russian dictionary has about 3.3 million word forms, and autocorrect takes into account where on the key you touched.
@@ -100,7 +100,7 @@ These always work after you pause the recording. Swipes on the keys undo and red
 
 <table>
 <tr>
-<td align="center" valign="top" width="33%"><b>Change a word</b><br>Drag up or down on a word, stop at the right form and release. The list also has Delete and Replace.</td>
+<td align="center" valign="top" width="33%"><b>Change a word</b><br>Hold a word or drag up or down on it. Release on a replacement to apply it, or on the starting row to keep the text. Tap Restore to undo the change.</td>
 <td align="center" valign="top" width="33%"><b>Select words</b><br>Drag sideways from a word. Whole words are selected.</td>
 <td align="center" valign="top" width="33%"><b>Move the cursor</b><br>Slide along the number row.</td>
 </tr>
