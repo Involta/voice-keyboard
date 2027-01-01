@@ -43,6 +43,7 @@ import com.involta.voice.edit.DrumLens
 import com.involta.voice.edit.DrumTrack
 import ru.voicelab.variants.CorrectionStore
 import ru.voicelab.variants.Variant
+import ru.voicelab.variants.WordSpan
 import kotlin.math.roundToInt
 
 /** Личные исправления «было → стало» хранятся в SharedPreferences клавиатуры (только на телефоне). */
@@ -50,25 +51,6 @@ class PrefsCorrectionStore(context: Context, name: String = "voicelab_correction
     private val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
     override fun load(): String? = prefs.getString("map", null)
     override fun save(data: String) { prefs.edit().putString("map", data).apply() }
-}
-
-/** Слово в тексте черновика: [start, end). */
-data class WordSpan(val start: Int, val end: Int)
-
-/** Слова черновика: буквы и цифры; дефис и точка внутри слова («М.Видео», «кто-то») — часть слова. */
-fun findWords(text: CharSequence): List<WordSpan> {
-    val out = ArrayList<WordSpan>()
-    var i = 0
-    val n = text.length
-    while (i < n) {
-        if (!text[i].isLetterOrDigit()) { i++; continue }
-        val start = i
-        while (i < n && (text[i].isLetterOrDigit() ||
-                    ((text[i] == '-' || text[i] == '.') && i + 1 < n && text[i + 1].isLetter() &&
-                            i > start && text[i - 1].isLetter()))) i++
-        out.add(WordSpan(start, i))
-    }
-    return out
 }
 
 sealed class DrumRow {

@@ -13,6 +13,7 @@
 
 **Voice input**
 - Streaming recognition: words appear while you speak, not after you finish.
+- **My replacements** saves words and phrases on your device. Correct a word in a paused draft and tap **Always replace**, or add a rule in settings. Rules apply to new speech when you pause or tap **Next**. You can undo the replacements for one recording without deleting the rules.
 - Hotwords: a terms dictionary and your personal words help rare words and names get recognized correctly.
 - While recording: ⌫ erases the last word, ↵ breaks the line at the moment it is pressed, double space adds a period, and recording can be paused.
 - After "Stop" you can edit the text with the keyboard. "Next" inserts it into the original field.
