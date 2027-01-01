@@ -10,7 +10,7 @@ package com.involta.voice.keys
  * - глобус и микрофон под клавишами: центр глобуса — по центру клавиши смайлика нижнего ряда
  *   листа «123» (там же, где смайлик был на листе букв); микрофон — с таким же отступом видимого края
  *   от правого края, какой у глобуса слева (центры разные: глобус шире микрофона); диаметр 6,94 % ширины,
- *   от нижнего ряда до значка — 0,44 высоты клавиши, от значка до низа — 0,63.
+ *   ряд значков в портрете центрируется над системной панелью ([iconStrip]).
  * Высота у всех листов одна (по русским буквам). Ряды знаков не растягиваются: стоят на местах
  * рядов букв, над ними — пустая полоса высотой ряда цифр ([rows]).
  */
@@ -76,11 +76,30 @@ class KeyMetrics(val width: Float) {
     fun padHeight(digitsRow: Boolean, bottomInset: Float = 0f): Float =
         gapY / 2f + rowsHeight(digitsRow) + iconsHeight(bottomInset)
 
-    /** Полоса глобуса и микрофона под нижним рядом. */
+    /** Базовая высота полосы до учёта минимального размера касания. */
     fun iconsHeight(bottomInset: Float = 0f): Float =
         iconTopGap - gapY / 2f + iconDiameter + maxOf(iconBottomGap - bottomInset, keyHeight * 0.15f)
 
+    /** Касания заканчиваются на [bottom]. Оставшееся до [padHeight] место занимает система. */
+    data class IconStrip(val top: Float, val bottom: Int, val padHeight: Int, private val width: Float) {
+        val centerY = (top + bottom) / 2f
+
+        /** Правые 3/8 полосы. Видимая плашка подсказки внутри неё имеет приоритет. */
+        fun hitsMic(x: Float, y: Float): Boolean =
+            y >= top && y < bottom && x >= width * 5f / 8f && x < width
+    }
+
+    /** Рамка уже отвела [bottomInset] пикселей. Добавляем только недостающую часть [systemBottom]. */
+    fun iconStrip(digitsRow: Boolean, bottomInset: Float, density: Float, systemBottom: Float = 0f): IconStrip {
+        val inset = maxOf(bottomInset, systemBottom)
+        val top = gapY / 2f + rowsHeight(digitsRow)
+        val minBottom = kotlin.math.ceil(top + MIN_ICON_STRIP_DP * density).toInt()
+        val bottom = maxOf(padHeight(digitsRow, inset).toInt(), minBottom)
+        return IconStrip(top, bottom, bottom + (inset - bottomInset).toInt(), width)
+    }
+
     companion object {
+        private const val MIN_ICON_STRIP_DP = 56f
         const val RU_COLUMNS = 11
         const val MARGIN = 17.97f / 1080f
         const val GAP = 16.24f / 80.15f

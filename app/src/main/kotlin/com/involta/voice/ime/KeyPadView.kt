@@ -6,10 +6,12 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import com.involta.voice.keys.Cell
 import com.involta.voice.keys.EnterKind
 import com.involta.voice.keys.Grid
@@ -78,9 +80,26 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
     var digitsRow = true
         set(value) { if (field != value) { field = value; requestLayout() } }
 
-    /** Место снизу, уже занятое системой (полоса навигации), px: полоса значков ниже на него. */
+    /** Отступ снизу, уже выделенный рамкой клавиатуры, в пикселях. */
     var bottomInset = 0f
         set(value) { if (field != value) { field = value; requestLayout() } }
+
+    /** В портрете системный переключатель клавиатур может быть выше полосы навигации. */
+    private var systemBottom = 0f
+
+    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Landscape.shortSideDp(resources) == null) {
+            val bars = WindowInsets.Type.systemBars() or WindowInsets.Type.mandatorySystemGestures()
+            val bottom = maxOf(insets.getInsets(bars).bottom, rootWindowInsets?.getInsets(bars)?.bottom ?: 0).toFloat()
+            if (systemBottom != bottom) {
+                systemBottom = bottom
+                requestLayout()
+            }
+            // При смене режима навигации отступ иногда приходит между первым замером и разметкой.
+            if (measuredHeight > 0 && !isLaidOut && isLayoutRequested) post { requestLayout() }
+        }
+        return super.onApplyWindowInsets(insets)
+    }
 
     var micVisible = true
         set(value) { field = value; invalidate() }
@@ -108,8 +127,8 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
     private var micSlot: Slot? = null
     /** Плашка нейросети ✦ (портрет): рамка пересчитывается под слово ([placeFix]). */
     private val fixSlot = Slot(Cell(Tap.Blank), RectF())
-    /** Верх полосы глобуса и микрофона. */
-    private var stripTop = 0f
+    /** Общие границы для отрисовки и нажатий в портрете. */
+    private var iconStrip: KeyMetrics.IconStrip? = null
     /** Низ пустой полосы над рядами листа знаков (0 — полосы нет): касание там ничего не вводит. */
     private var bandBottom = 0f
 
@@ -147,16 +166,19 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
 
     /** Высота поля клавиш при ширине [width], px. */
     fun heightFor(width: Int): Int = Landscape.of(resources, width)?.padHeight(digitsRow, bottomInset)?.toInt()
-        ?: KeyMetrics(width.toFloat()).padHeight(digitsRow, bottomInset).toInt()
+        ?: KeyMetrics(width.toFloat()).iconStrip(digitsRow, bottomInset, dp, systemBottom).padHeight
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         setMeasuredDimension(w, heightFor(w))
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        metrics = KeyMetrics(w.toFloat())
-        land = Landscape.of(resources, w)
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        if (changed) {
+            metrics = KeyMetrics(width.toFloat())
+            land = Landscape.of(resources, width)
+        }
+        // При смене отступа граница касаний может сдвинуться и при прежней высоте поля.
         placeKeys()
     }
 
@@ -182,10 +204,10 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
         }
         val first = rows.firstOrNull()?.top ?: 0f
         bandBottom = if (first > m.gapY) first else 0f
-        val top = m.gapY / 2f + m.rowsHeight(digitsRow)
-        stripTop = top
-        val iconTop = top - m.gapY / 2f + m.iconTopGap
+        val strip = m.iconStrip(digitsRow, bottomInset, dp, systemBottom)
+        iconStrip = strip
         val d = m.iconDiameter
+        val iconTop = strip.centerY - d / 2f
         globeSlot = Slot(Cell(Tap.Globe), RectF(m.globeCenterX - d / 2f, iconTop, m.globeCenterX + d / 2f, iconTop + d))
         micSlot = Slot(Cell(Tap.Blank), RectF(m.micCenterX - d / 2f, iconTop, m.micCenterX + d / 2f, iconTop + d))
     }
@@ -204,7 +226,7 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
         }
         val first = keys.minOfOrNull { it.top } ?: 0f
         bandBottom = if (first - l.top > l.gapY) first - l.gapY / 2f else 0f
-        stripTop = l.rowsBottom(digitsRow) + l.gapY / 2f
+        iconStrip = null
         val cy = l.iconCenterY(digitsRow)
         val d = l.iconDiameter
         globeSlot = Slot(Cell(Tap.Globe), RectF(l.globeCenterX - d / 2f, cy - d / 2f, l.globeCenterX + d / 2f, cy + d / 2f))
@@ -673,17 +695,18 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
                 if (x < l.side - l.gapX / 2f) return globeSlot
                 if (x > width - l.side + l.gapX / 2f) return if (micVisible) micSlot else null
             }
+            if (y >= l.rowsBottom(digitsRow) + l.gapY / 2f) return null
         }
-        if (y >= stripTop) {
-            // Альбомная: под рядами ничего нет (строки ✦ нет; глобус и микрофон — сбоку, в ряду ⇧ … ⌫).
-            if (land != null) return null
-            // Полоса под клавишами: от края до трети ширины за значком — глобус слева, микрофон справа.
-            val m = metrics
+        val strip = iconStrip
+        if (strip != null && y >= strip.top) {
+            if (y >= strip.bottom) return null
+            // Края длинной подсказки могут попасть в расширенную область микрофона.
+            val hasFix = placeFix()
             return when {
-                x < m.globeCenterX + width / 6f -> globeSlot
-                x > m.micCenterX - width / 6f && micVisible -> micSlot
-                // Между ними — плашка нейросети ✦ (портрет), если она есть.
-                placeFix() -> fixSlot
+                hasFix && fixSlot.box.contains(x, y) -> fixSlot
+                x < metrics.globeCenterX + width / 6f -> globeSlot
+                micVisible && strip.hitsMic(x, y) -> micSlot
+                hasFix -> fixSlot
                 else -> null
             }
         }

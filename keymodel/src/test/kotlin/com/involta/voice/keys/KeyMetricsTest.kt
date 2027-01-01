@@ -58,6 +58,57 @@ class KeyMetricsTest {
     }
 
     @Test
+    fun micStripIsAboveTheSwitcherEvenWithALargeBottomInset() {
+        val m = KeyMetrics(1272f)
+        val density = 3.5f
+        val strip = m.iconStrip(true, 44f * density, density)
+        assertTrue(strip.bottom - strip.centerY >= 28f * density)
+        assertTrue(strip.centerY - m.iconDiameter / 2f > strip.top)
+        assertTrue(strip.centerY + m.iconDiameter / 2f < strip.bottom)
+        // На широком экране не сжимаем полосу до минимума.
+        val wide = KeyMetrics(1440f)
+        assertEquals(wide.padHeight(true).toInt(), wide.iconStrip(true, 0f, 3f).bottom)
+    }
+
+    @Test
+    fun panelSpaceIsReservedOnlyOnceWhenFrameInsetsChange() {
+        val m = KeyMetrics(720f)
+        val full = m.iconStrip(true, 108f, 2.25f)
+        // Рамка может уточнить свой отступ после показа клавиатуры.
+        for (reserved in listOf(0, 54, 108)) {
+            val strip = m.iconStrip(true, reserved.toFloat(), 2.25f, systemBottom = 108f)
+            assertEquals(full.padHeight + 108, strip.padHeight + reserved)
+            assertEquals(full.centerY, strip.centerY, 0f)
+            assertFalse(strip.hitsMic(m.micCenterX, strip.bottom.toFloat()))
+            assertFalse(strip.hitsMic(m.micCenterX, strip.bottom + 1f))
+        }
+        assertEquals(full, m.iconStrip(true, 108f, 2.25f, systemBottom = 54f))
+    }
+
+    @Test
+    fun micTargetStaysBetweenEnterAndSystemPanel() {
+        for ((w, dp) in listOf(720f to 2.25f, 1080f to 2.75f, 1272f to 3.5f, 1440f to 3f)) {
+            val m = KeyMetrics(w)
+            for (digits in listOf(false, true)) {
+                val keys = Sheets.build(Sheet.LETTERS, Lang.RU, GridOptions(digitsRow = digits))
+                val enter = m.rows(keys, digits).last()
+                for (nav in listOf(0f, 16f, 32f, 44f, 48f, 64f)) {
+                    val strip = m.iconStrip(digits, nav * dp, dp)
+                    assertEquals(enter.top + enter.height, strip.top, 0.01f)
+                    assertTrue(strip.bottom - strip.top >= 56f * dp)
+                    assertTrue(strip.hitsMic(m.micCenterX, strip.centerY))
+                    assertTrue(strip.hitsMic(w * 0.625f, strip.top))
+                    assertTrue(strip.hitsMic(w - 1, strip.bottom - 1f))
+                    assertFalse(strip.hitsMic(w * 0.625f - 1f, strip.centerY))
+                    assertFalse(strip.hitsMic(m.globeCenterX, strip.centerY))
+                    assertFalse(strip.hitsMic(m.micCenterX, strip.top - 1f))
+                    assertFalse(strip.hitsMic(m.micCenterX, strip.bottom.toFloat()))
+                }
+            }
+        }
+    }
+
+    @Test
     fun symbolThenSpaceReturnsToLetters() {
         val r = SymbolReturn()
         r.typed(Sheet.SYMBOLS)
