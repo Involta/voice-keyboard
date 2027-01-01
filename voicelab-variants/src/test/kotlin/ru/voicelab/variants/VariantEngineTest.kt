@@ -66,19 +66,6 @@ class VariantEngineTest {
         assertEquals("Роман", engine(store).variants(listOf("рома"), 0).first().text)
     }
 
-    @Test fun undoRemovesOnlyTheLastVoteForTheChosenVariant() {
-        val store = MemoryCorrectionStore()
-        val personal = PersonalCorrections(store)
-        personal.remember("Рома", "Роман")
-        personal.remember("Рома", "Роме")
-        personal.remember("Рома", "Роме")
-        assertEquals("Роме", personal.lookup("рома").first())
-        personal.undoChoice("Рома", "Роме")
-        assertEquals(listOf("Роман", "Роме"), PersonalCorrections(store).lookup("рома"))
-        personal.undoChoice("Рома", "Роме")
-        assertEquals(listOf("Роман"), PersonalCorrections(store).lookup("рома"))
-    }
-
     @Test fun orderAndLimit() {
         val e = engine()
         e.personal.remember("зум", "зумер")

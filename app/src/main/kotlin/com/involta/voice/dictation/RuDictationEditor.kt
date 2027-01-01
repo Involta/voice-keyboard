@@ -318,7 +318,7 @@ class RuDictationEditor(
     private val draftUndo = DraftUndo({ phase.value != Phase.Editing }) { undo ->
         closeDrum()
         lastChange = null
-        finishPendingReplace(learn = !undo)
+        finishPendingReplace()
         if (undo) onUndoCorrection()
     }.also { DraftUndo.current = it }
     /** Правка идёт от клавиатуры (InputConnection): в журнал её записала она сама. */
@@ -974,6 +974,7 @@ class RuDictationEditor(
         val start: Int, val end: Int, val before: String, val previous: EditJournal.Step?,
     ) {
         val original = before.substring(start, end)
+        val lengthBefore get() = before.length
 
         // Кнопку «Вернуть» показываем только пока правка ограничена исходным диапазоном.
         fun change(current: CharSequence?): WordChange? {
@@ -986,16 +987,19 @@ class RuDictationEditor(
     }
     private var pendingReplace by mutableStateOf<PendingReplace?>(null)
 
-    private fun finishPendingReplace(learn: Boolean = true) {
+    /** То, что пользователь напечатал вместо выделенного, запоминается как исправление. */
+    private fun finishPendingReplace() {
         val p = pendingReplace ?: return
         pendingReplace = null
         val text = editText.text?.toString() ?: return
-        val change = p.change(text)
-        if (change == null && text != p.before) return
-        draftUndo.journal.finishReplacement(p.previous, p.before, text, editText.selectionEnd, SystemClock.uptimeMillis())
-        if (!learn || change == null) return
-        val replacement = text.substring(p.start, change.end).trim()
-        // Храним исправление в пределах одной фразы, до трёх слов в замене.
+        // Объединяем только правки внутри исходного выделения в один шаг отмены.
+        if (text == p.before || p.change(text) != null) {
+            draftUndo.journal.finishReplacement(p.previous, p.before, text, editText.selectionEnd, SystemClock.uptimeMillis())
+        }
+        val newLen = p.original.length + (text.length - p.lengthBefore)
+        if (newLen <= 0 || p.start + newLen > text.length) return
+        val replacement = text.substring(p.start, p.start + newLen).trim()
+        // Пары длиннее трёх слов (длинный диапазон) не запоминаются.
         if (replacement.isEmpty() || replacement == p.original || replacement.split(' ').size > 3 || p.original.split(' ').size > 3) return
         state.variants.personal.remember(p.original, replacement)
         confirmCorrection(p.original, replacement)
@@ -1176,14 +1180,11 @@ class RuDictationEditor(
 
     private fun undoWordChange() {
         if (lastChange == null || phase.value != Phase.Editing || inserted || discarded) return
-        closeDrum()
-        finishPendingReplace(learn = false)
-        lastChange = null
+        draftUndo.before(true)
         val journal = draftUndo.journal
         val w = EditJournal.Window(editText.text.toString(), 0, editText.selectionEnd)
         val undo = journal.left(w) { null } as? EditJournal.Left.Undo ?: return
         val c = undo.change
-        onUndoCorrection()
         writeRange(c.at - c.erase, c.at, c.insert)
         journal.applied(c, SystemClock.uptimeMillis())
     }
@@ -1209,7 +1210,6 @@ class RuDictationEditor(
         val i = appliedCorrections.indexOfLast { it.textAfter == current }
         if (i < 0) return
         val c = appliedCorrections.removeAt(i)
-        state.variants.personal.undoChoice(c.original, c.replacement)
         state.learned.reset(c.original, c.replacement)
         android.util.Log.i("VoiceKbdRu", "hotwords: correction undone, counter reset")
     }
