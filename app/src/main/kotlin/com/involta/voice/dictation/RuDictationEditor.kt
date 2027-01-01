@@ -2,6 +2,7 @@ package com.involta.voice.dictation
 
 import androidx.compose.ui.res.stringResource
 import com.involta.voice.edit.DrumCursor
+import com.involta.voice.words.EditJournal
 import com.involta.voice.edit.WordGesture.Kind as GestureKind
 
 import android.content.Context
@@ -15,7 +16,9 @@ import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import androidx.annotation.DrawableRes
@@ -26,7 +29,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,6 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,6 +66,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -313,6 +317,7 @@ class RuDictationEditor(
     /** Отмена свайпами по клавиатуре: перед ней — завершить «Заменить» и снять счёт отменяемого исправления. */
     private val draftUndo = DraftUndo({ phase.value != Phase.Editing }) { undo ->
         closeDrum()
+        lastChange = null
         finishPendingReplace()
         if (undo) onUndoCorrection()
     }.also { DraftUndo.current = it }
@@ -336,6 +341,14 @@ class RuDictationEditor(
 
     /** Поле редактора: после переноса строки клавиатура не ставит заглавную (в начале поля и после точки — как обычно). */
     private val editText: EditText = object : EditText(context) {
+        override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+            if (keyCode == KeyEvent.KEYCODE_BACK && drum.value != null) {
+                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) closeDrum()
+                return true
+            }
+            return super.onKeyPreIme(keyCode, event)
+        }
+
         override fun performLongClick(): Boolean {
             fieldLongPressed = true
             return super.performLongClick()
@@ -414,6 +427,8 @@ class RuDictationEditor(
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 // Клавиатура только подсветила слово (подсказка ✦): текст тот же — не правка.
                 if (replacedText != null && replacedText == s?.subSequence(start, start + count)?.toString()) return
+                closeDrum()
+                lastChange = if (!applyingText && phase.value == Phase.Editing) pendingReplace?.change(s) else null
                 if (!applyingText && phase.value == Phase.Recording) typedWhileRecording(s?.toString().orEmpty(), start, before, count)
             }
             override fun afterTextChanged(s: Editable?) {
@@ -562,10 +577,12 @@ class RuDictationEditor(
     // ---- барабан ----
 
     private val drum = mutableStateOf<DrumState?>(null)
-    private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    private data class WordChange(val original: String, val start: Int, val end: Int)
+    private var lastChange by mutableStateOf<WordChange?>(null)
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     /** Касание текста мимо слов на паузе: тап, прокрутка (её ведёт EditText), остановка инерции. */
     private val touchKind = com.involta.voice.edit.TouchKind(touchSlop.toFloat())
-    /** Касание слова, выделения или полосы прокрутки: тап, барабан, диапазон, прокрутка полосой. */
+    /** Касание слова, выделения или полосы прокрутки: тап, удержание, барабан, диапазон. */
     private val wordGesture = com.involta.voice.edit.WordGesture(
         com.involta.voice.edit.WordGesture.NEUTRAL_DP * context.resources.displayMetrics.density)
 
@@ -666,6 +683,13 @@ class RuDictationEditor(
     private var touchSpans: List<WordSpan> = emptyList()
     private var barScrollY0 = 0
     private var drumLastSel = -1
+    private var holdScreenY = 0f
+    private val holdWord = Runnable {
+        if (wordTouch && phase.value == Phase.Editing && host.shown && editText.isAttachedToWindow &&
+            !discarded && !inserted && wordGesture.hold()) {
+            openDrum(holdScreenY)
+        }
+    }
 
     /**
      * Касание текста мимо слов (рядом со словом, после конца строки, в пустом месте): тап и ход
@@ -723,7 +747,10 @@ class RuDictationEditor(
 
     private fun onDraftTouch(ev: MotionEvent): Boolean {
         if (phase.value != Phase.Editing) return onRecordingTouch(ev)
-        if (wordTouch) return onWordTouch(ev)
+        if (wordTouch) {
+            if (ev.actionMasked != MotionEvent.ACTION_DOWN) return onWordTouch(ev)
+            closeDrum()
+        }
         if (cursorDrag) return onCursorDrag(ev)
         trackVelocity(ev)
         when (ev.actionMasked) {
@@ -800,8 +827,8 @@ class RuDictationEditor(
 
     /**
      * Касание слова, выделения или полосы прокрутки справа (ТЗ II/02). Жест наш с касания: EditText
-     * его не получает. Вид решает [com.involta.voice.edit.WordGesture] на выходе из нейтральной зоны:
-     * тап — курсор в точку касания; вертикаль — барабан за пальцем, отпускание применяет строку на
+     * его не получает. Вид решает [com.involta.voice.edit.WordGesture] после удержания или сдвига:
+     * тап ставит курсор, удержание или вертикальный жест открывает барабан. Отпускание применяет строку на
      * месте слова; горизонталь/диагональ — выделение со снапом к словам, ввод заменяет выделение.
      */
     private fun startWordTouch(ev: MotionEvent): Boolean {
@@ -828,6 +855,10 @@ class RuDictationEditor(
         }
         wordGesture.down(ev.x, ev.y, target)
         wordTouch = true
+        if (!bar) {
+            holdScreenY = ev.rawY
+            editText.postDelayed(holdWord, ViewConfiguration.getLongPressTimeout().toLong())
+        }
         barScrollY0 = editText.scrollY
         editText.parent?.requestDisallowInterceptTouchEvent(true)
         return true
@@ -846,6 +877,7 @@ class RuDictationEditor(
                 GestureKind.NONE, GestureKind.TAP, GestureKind.CURSOR, GestureKind.FIELD -> {}
             }
             MotionEvent.ACTION_UP -> {
+                editText.removeCallbacks(holdWord)
                 wordTouch = false
                 when (wordGesture.up(ev.x, ev.y)) {
                     GestureKind.TAP -> tapAt(ev.x, ev.y)
@@ -855,11 +887,7 @@ class RuDictationEditor(
                     GestureKind.SCROLL, GestureKind.NONE, GestureKind.CURSOR, GestureKind.FIELD -> {}
                 }
             }
-            MotionEvent.ACTION_CANCEL -> {
-                wordTouch = false
-                wordGesture.up(ev.x, ev.y)
-                closeDrum()
-            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> closeDrum()
         }
         return true
     }
@@ -895,7 +923,8 @@ class RuDictationEditor(
         val from = minOf(editText.selectionStart, editText.selectionEnd)
         val to = maxOf(editText.selectionStart, editText.selectionEnd)
         if (from < 0 || from >= to) return
-        pendingReplace = PendingReplace(from, text.substring(from, to), text.length)
+        lastChange = null
+        pendingReplace = PendingReplace(from, to, text, draftUndo.journal.beginReplacement())
         if (needKeyboard()) setKeyboardVisible(true)
         android.util.Log.i("VoiceKbdRu", "range: selected")
     }
@@ -903,7 +932,7 @@ class RuDictationEditor(
     /** Барабан едет за пальцем; строка на месте слова сменилась — тик. */
     private fun dragDrum(y: Float) {
         val d = drum.value ?: return
-        d.drag(y - wordGesture.anchorY)
+        d.drag(wordGesture.drumDelta(y))
         val sel = d.selected
         if (sel != drumLastSel) {
             if (drumLastSel >= 0) editText.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
@@ -920,8 +949,13 @@ class RuDictationEditor(
         else applyDrum(d, i)
     }
 
-    /** Убрать барабан без применения. */
+    /** Отменить выбор и отложенное удержание без изменения текста. */
     private fun closeDrum() {
+        if (wordTouch) {
+            editText.removeCallbacks(holdWord)
+            wordGesture.cancel()
+            wordTouch = false
+        }
         drum.value = null
     }
 
@@ -936,14 +970,32 @@ class RuDictationEditor(
     }
 
     /** «Заменить» / выделенный диапазон: слово выделено, ввод с клавиатуры заменяет его; итог запоминается. */
-    private class PendingReplace(val start: Int, val original: String, val lengthBefore: Int)
-    private var pendingReplace: PendingReplace? = null
+    private class PendingReplace(
+        val start: Int, val end: Int, val before: String, val previous: EditJournal.Step?,
+    ) {
+        val original = before.substring(start, end)
+        val lengthBefore get() = before.length
+
+        // Кнопку «Вернуть» показываем только пока правка ограничена исходным диапазоном.
+        fun change(current: CharSequence?): WordChange? {
+            if (current == null || before.contentEquals(current)) return null
+            val newEnd = end + current.length - before.length
+            if (newEnd < start || !current.regionMatches(0, before, 0, start) ||
+                !current.regionMatches(newEnd, before, end, before.length - end)) return null
+            return WordChange(original, start, newEnd)
+        }
+    }
+    private var pendingReplace by mutableStateOf<PendingReplace?>(null)
 
     /** То, что пользователь напечатал вместо выделенного, запоминается как исправление. */
     private fun finishPendingReplace() {
         val p = pendingReplace ?: return
         pendingReplace = null
         val text = editText.text?.toString() ?: return
+        // Объединяем только правки внутри исходного выделения в один шаг отмены.
+        if (text == p.before || p.change(text) != null) {
+            draftUndo.journal.finishReplacement(p.previous, p.before, text, editText.selectionEnd, SystemClock.uptimeMillis())
+        }
         val newLen = p.original.length + (text.length - p.lengthBefore)
         if (newLen <= 0 || p.start + newLen > text.length) return
         val replacement = text.substring(p.start, p.start + newLen).trim()
@@ -1015,9 +1067,14 @@ class RuDictationEditor(
         val start = spans[touchFrom].start
         val end = spans[touchTo].end
         val original = text.substring(start, end)
+        val restore = lastChange?.takeIf { start >= it.start && end <= it.end }?.original
         val variants = if (touchFrom == touchTo) {
             val base = state.variants.variants(words, touchFrom)
-            (base + forms(words, touchFrom, base)).take(MAX_DRUM_CANDIDATES)
+            val options = base + forms(words, touchFrom, base)
+            if (restore == null) options.take(MAX_DRUM_CANDIDATES)
+            else options.filterNot {
+                it.text == restore && it.fromWord == touchFrom && it.toWord == touchTo
+            }.take(MAX_DRUM_CANDIDATES - 1)
         } else emptyList()
         val line = layout.getLineForOffset(start)
         val lineTop = (layout.getLineTop(line) + editText.totalPaddingTop - editText.scrollY).toFloat()
@@ -1028,18 +1085,21 @@ class RuDictationEditor(
             layout.getLineBottom(0) - layout.getLineTop(0) else ownH).toFloat()
         val baseline = (layout.getLineBaseline(line) - layout.getLineTop(line)).toFloat()
         val left = layout.getPrimaryHorizontal(start) + editText.totalPaddingLeft - editText.scrollX
-        val rows = DrumState.rows(original, variants)
+        val rows = DrumState.rows(original, variants, restore)
         val density = context.resources.displayMetrics.density
         val pad = DRUM_PAD.value * density
         val paint = editText.paint
-        val widest = rows.maxOf { r -> paint.measureText(DrumState.label(r, context)) }
+        val widest = rows.maxOf { row ->
+            val badgeSpace = if (row is DrumRow.Original || row is DrumRow.Restore) 96 * density else 0f
+            paint.measureText(DrumState.label(row, context)) + badgeSpace
+        }
         val areaW = editText.width.toFloat()
         val w = (widest + 2 * pad + 2).coerceAtMost(areaW)
         val originalRow = rows.indexOfFirst { it is DrumRow.Original }
         val edge = DRUM_EDGE_DP * density
         val screen = screenHeight().toFloat()
         val d = DrumState(
-            touchFrom, touchTo, spans, original, rows, rowH, baseline, editText.textSize,
+            touchFrom, touchTo, spans, text, rows, rowH, baseline, editText.textSize,
             lensX = (left - pad).coerceAtMost(areaW - w).coerceAtLeast(0f),
             lensTop = lineTop, lensW = w,
             gainUp = com.involta.voice.edit.DrumTrack.gain(rows.size - 1 - originalRow, rowH, rawY, edge),
@@ -1059,16 +1119,17 @@ class RuDictationEditor(
         val text = e.toString()
         val start = d.spans[d.fromWord].start
         val end = d.spans[d.toWord].end
-        // Текст мог измениться — проверим, что слова на месте.
-        if (end > text.length || text.substring(start, end) != d.original) return
+        // Замена варианта может захватывать и соседнее слово.
+        if (text != d.textAtOpen || phase.value != Phase.Editing || inserted || discarded) return
         when (val row = d.rows[index]) {
             is DrumRow.Original -> android.util.Log.i("VoiceKbdRu", "drum: kept")
+            is DrumRow.Restore -> if (row.text == lastChange?.original) undoWordChange()
             is DrumRow.Option -> {
                 val v = row.variant
                 val from = d.spans[v.fromWord].start
                 val to = d.spans[v.toWord].end
                 val original = text.substring(from, to)
-                replaceDraft(from, to, v.text)
+                replaceDraft(from, to, v.text, original)
                 state.variants.personal.remember(original, v.text)
                 confirmCorrection(original, v.text)
                 // В лог — только вид варианта; термин из словаря, не текст пользователя.
@@ -1078,12 +1139,13 @@ class RuDictationEditor(
             DrumRow.Delete -> {
                 // Удалить диапазон; курсор — на его месте (replaceDraft ставит его в начало удалённого).
                 val del = DrumCursor.delete(text, start, end)
-                replaceDraft(del.from, del.to, "")
+                replaceDraft(del.from, del.to, "", d.original)
                 android.util.Log.i("VoiceKbdRu", "drum: delete, words ${d.toWord - d.fromWord + 1}")
             }
             DrumRow.Replace -> {
                 // Выделить исходное, открыть клавиатуру: ввод заменяет выделение.
-                pendingReplace = PendingReplace(start, d.original, text.length)
+                lastChange = null
+                pendingReplace = PendingReplace(start, end, text, draftUndo.journal.beginReplacement())
                 editText.requestFocus()
                 editText.setSelection(start, end)
                 if (needKeyboard()) setKeyboardVisible(true)
@@ -1097,15 +1159,34 @@ class RuDictationEditor(
         draftUndo.journal.changed(old, new, cursor.coerceAtLeast(0), SystemClock.uptimeMillis())
 
     /** Отдельный шаг: свайп влево отменяет выбор на барабане целиком. */
-    private fun replaceDraft(start: Int, end: Int, replacement: String) {
+    private fun replaceDraft(start: Int, end: Int, replacement: String, original: String) {
+        val old = editText.text?.toString() ?: return
+        writeRange(start, end, replacement)
+        val after = editText.text.toString()
+        recordChange(old, after, editText.selectionEnd)
+        lastChange = if (old != after) WordChange(original, start, start + replacement.length) else null
+    }
+
+    private fun writeRange(start: Int, end: Int, replacement: String) {
         val e = editText.text ?: return
-        val old = e.toString()
         applyingText = true
-        e.replace(start, end, replacement)
-        editText.setSelection((start + replacement.length).coerceAtMost(e.length))
-        applyingText = false
-        recordChange(old, e.toString(), editText.selectionEnd)
-        empty.value = e.isEmpty()
+        try {
+            e.replace(start, end, replacement)
+            placeCursor(start + replacement.length)
+        } finally {
+            applyingText = false
+        }
+    }
+
+    private fun undoWordChange() {
+        if (lastChange == null || phase.value != Phase.Editing || inserted || discarded) return
+        draftUndo.before(true)
+        val journal = draftUndo.journal
+        val w = EditJournal.Window(editText.text.toString(), 0, editText.selectionEnd)
+        val undo = journal.left(w) { null } as? EditJournal.Left.Undo ?: return
+        val c = undo.change
+        writeRange(c.at - c.erase, c.at, c.insert)
+        journal.applied(c, SystemClock.uptimeMillis())
     }
 
     // ---- «исправил 2 раза → в hotwords» ----
@@ -1351,6 +1432,7 @@ class RuDictationEditor(
         error.value = null
         levels.clear()
         elapsedMs.longValue = 0
+        lastChange = null
         phase.value = Phase.Recording
         // Продолжение диктовки: подгонка от текущего размера (не растёт).
         editText.post { fitTextSize() }
@@ -1512,6 +1594,12 @@ class RuDictationEditor(
                     AndroidView(factory = { editText }, modifier = Modifier.fillMaxSize())
                     drum.value?.let { DrumOverlay(it) }
                 }
+                // В альбомной ориентации кнопка рядом с полем, чтобы не закрывать текст.
+                if (side) lastChange?.let {
+                    Box(Modifier.widthIn(max = 160.dp).align(Alignment.CenterVertically).padding(end = 8.dp)) {
+                        RestoreWordButton(it.original, ::undoWordChange)
+                    }
+                }
                 if (side) Box(Modifier.padding(end = 14.dp, top = 8.dp).wrapContentHeight(Alignment.Top, unbounded = true)) {
                     CircleButton(R.drawable.vk_next, stringResource(R.string.dictation_next), RuColors.Blue, RuColors.OnBlue, enabled = !inserted, scale = SIDE_BUTTONS) { insert() }
                 }
@@ -1537,10 +1625,22 @@ class RuDictationEditor(
                 Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Пауза (правка): слева ✕ — закрыть без вставки, справа «Далее»; отмена — свайпами по клавиатуре.
+                // На паузе между ✕ и «Далее» показываем выбор или действие отмены.
                 // Продолжить запись с места курсора — микрофоном на панели клавиатуры.
                 CircleButton(R.drawable.vk_close, stringResource(R.string.dictation_discard), RuColors.Red, Color.White) { discard() }
-                Spacer(Modifier.weight(1f))
+                Box(Modifier.weight(1f).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                    val wheel = drum.value
+                    val change = lastChange
+                    when {
+                        wheel != null -> DrumPreview(wheel)
+                        change != null -> RestoreWordButton(change.original, ::undoWordChange)
+                        !empty.value -> Text(
+                            stringResource(if (pendingReplace == null) R.string.word_menu_hint else R.string.word_menu_typing),
+                            style = TextStyle(fontFamily = font, fontSize = 14.sp, color = RuColors.Text.copy(alpha = 0.68f)),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
                 CircleButton(R.drawable.vk_next, stringResource(R.string.dictation_next), RuColors.Blue, RuColors.OnBlue, enabled = !inserted) { insert() }
             }
         }

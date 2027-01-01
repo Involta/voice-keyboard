@@ -81,6 +81,15 @@
     <string name="dictation_new_line">Новая строка</string>
     <string name="drum_delete">Удалить</string>
     <string name="drum_replace">Заменить</string>
+    <string name="word_current">Сейчас</string>
+    <string name="word_original">Исходное</string>
+    <string name="word_keep">Оставить «%1$s»</string>
+    <string name="word_return">Вернуть «%1$s»</string>
+    <string name="word_delete">Удалить «%1$s»</string>
+    <string name="word_edit">Заменить «%1$s»</string>
+    <string name="word_preview">«%1$s» → «%2$s»</string>
+    <string name="word_menu_hint">Удерживайте слово и ведите палец вверх или вниз</string>
+    <string name="word_menu_typing">Введите замену</string>
     <string name="mic_denied">Нет доступа к микрофону. Разрешите его в настройках.</string>
     <string name="mic_open_settings">Перейти в настройки</string>
     <string name="error_model_not_downloaded">модель речи ещё не загружена: откройте настройки и завершите шаг загрузки</string>
@@ -165,7 +174,7 @@
     <string name="gestures_editor">Редактор голосового ввода</string>
     <string name="gestures_editor_note">Когда запись на паузе. Жесты клавиатуры здесь тоже работают</string>
     <string name="gesture_word">Заменить слово</string>
-    <string name="gesture_word_how">Ведите по слову вверх или вниз и отпустите на нужном варианте</string>
+    <string name="gesture_word_how">На паузе короткое касание ставит курсор. Для замены удерживайте слово или сразу проведите по нему вверх или вниз. Отпустите палец на нужном варианте. Если отпустить без движения или вернуться на начальную строку, текст останется прежним. После замены нажмите «Вернуть» или выберите строку с меткой «Исходное».</string>
     <string name="gesture_select">Выделить слова</string>
     <string name="gesture_select_how">Ведите от слова вбок</string>
     <string name="gestures_words">Словарь и Исправления</string>

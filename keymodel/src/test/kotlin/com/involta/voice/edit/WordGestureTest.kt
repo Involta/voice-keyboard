@@ -83,4 +83,57 @@ class WordGestureTest {
         // Касание слова после касания текста — снова барабан, не курсор.
         assertEquals(Kind.DRUM, g().up(100f, 600f))
     }
+
+    @Test fun holdShowsChoicesBeforeReleaseAndAcceptsSmallDrift() {
+        val g = g()
+        assertEquals(true, g.hold())
+        assertEquals(Kind.DRUM, g.kind)
+        assertEquals(false, g.hold())
+        assertEquals(Kind.DRUM, g.move(104f, 526f))
+        assertEquals(0f, g.drumDelta(526f), 0f)
+        assertEquals(Kind.DRUM, g.up(103f, 490f))
+        assertEquals(false, g.hold())
+    }
+
+    @Test fun releasingOnTheInitialWordFinishesTheDrum() {
+        for (dy in listOf(0f, -n, n)) {
+            val g = g()
+            assertEquals(true, g.hold())
+            val y = 500f + dy
+            assertEquals(Kind.DRUM, g.up(100f, y))
+            assertEquals(0f, g.drumDelta(y), 0f)
+            assertEquals(Kind.NONE, g.kind)
+            assertEquals(false, g.hold())
+        }
+    }
+
+    @Test fun heldDrumCanReturnToOriginalFromEitherDirection() {
+        val g = g()
+        g.hold()
+        assertEquals(Kind.DRUM, g.move(100f, 420f))
+        assertEquals(-50f, g.drumDelta(420f), 0f)
+        assertEquals(50f, g.drumDelta(580f), 0f)
+        assertEquals(Kind.DRUM, g.up(110f, 498f))
+        assertEquals(0f, g.drumDelta(498f), 0f)
+        g.down(100f, 500f, Target.WORD)
+        assertEquals(Kind.TAP, g.up(100f, 500f))
+    }
+
+    @Test fun timerCannotStealOtherGesturesOrSurviveCancel() {
+        assertEquals(false, text().hold())
+        assertEquals(false, g().apply { down(100f, 500f, Target.SCROLLBAR) }.hold())
+        assertEquals(false, g().apply { move(200f, 500f) }.hold())
+        assertEquals(false, g().apply { move(100f, 420f) }.hold())
+        assertEquals(false, g().apply { up(100f, 500f) }.hold())
+        val cancelled = g().apply { hold(); cancel() }
+        assertEquals(false, cancelled.hold())
+        assertEquals(Kind.NONE, cancelled.move(100f, 200f))
+        assertEquals(Kind.NONE, cancelled.up(100f, 200f))
+    }
+
+    @Test fun ordinarySwipeKeepsItsAnchor() {
+        val g = g()
+        g.move(99f, 460f)
+        assertEquals(-40f, g.drumDelta(420f), 0f)
+    }
 }
