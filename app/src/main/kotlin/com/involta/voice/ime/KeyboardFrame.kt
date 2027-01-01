@@ -139,10 +139,21 @@ class KeyboardFrame(context: Context, val toolbar: ToolbarView, val pad: KeyPadV
         val nav = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
             insets.getInsets(WindowInsets.Type.navigationBars())
         else null
-        val bottom = nav?.bottom ?: @Suppress("DEPRECATION") insets.systemWindowInsetBottom
+        val portrait = Landscape.shortSideDp(resources) == null
+        val bottom = if (portrait && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // Переключатель клавиатур может выступать выше полосы навигации.
+            // Отступы перекрываются, а часть из них родитель мог уже поглотить.
+            val bars = WindowInsets.Type.systemBars() or WindowInsets.Type.mandatorySystemGestures()
+            maxOf(insets.getInsets(bars).bottom, rootWindowInsets?.getInsets(bars)?.bottom ?: 0)
+        } else nav?.bottom ?: @Suppress("DEPRECATION") insets.systemWindowInsetBottom
         val left = nav?.left ?: 0
         val right = nav?.right ?: 0
-        if (paddingBottom != bottom || paddingLeft != left || paddingRight != right) setPadding(left, 0, right, bottom)
+        if (paddingBottom != bottom || paddingLeft != left || paddingRight != right) {
+            setPadding(left, 0, right, bottom)
+            // После смены режима навигации IME иногда получает отступ уже после первого замера.
+            // Запрос разметки внутри этого прохода может потеряться.
+            if (portrait && measuredHeight > 0 && !isLaidOut) post { requestLayout() }
+        }
         pad.bottomInset = bottom.toFloat()
         return insets
     }

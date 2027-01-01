@@ -78,7 +78,7 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
     var digitsRow = true
         set(value) { if (field != value) { field = value; requestLayout() } }
 
-    /** Место снизу, уже занятое системой (полоса навигации), px: полоса значков ниже на него. */
+    /** Место снизу под системную панель, в пикселях. В область нажатия не входит. */
     var bottomInset = 0f
         set(value) { if (field != value) { field = value; requestLayout() } }
 
@@ -108,8 +108,8 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
     private var micSlot: Slot? = null
     /** Плашка нейросети ✦ (портрет): рамка пересчитывается под слово ([placeFix]). */
     private val fixSlot = Slot(Cell(Tap.Blank), RectF())
-    /** Верх полосы глобуса и микрофона. */
-    private var stripTop = 0f
+    /** Общие границы для отрисовки и нажатий в портрете. */
+    private var iconStrip: KeyMetrics.IconStrip? = null
     /** Низ пустой полосы над рядами листа знаков (0 — полосы нет): касание там ничего не вводит. */
     private var bandBottom = 0f
 
@@ -147,7 +147,7 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
 
     /** Высота поля клавиш при ширине [width], px. */
     fun heightFor(width: Int): Int = Landscape.of(resources, width)?.padHeight(digitsRow, bottomInset)?.toInt()
-        ?: KeyMetrics(width.toFloat()).padHeight(digitsRow, bottomInset).toInt()
+        ?: KeyMetrics(width.toFloat()).iconStrip(digitsRow, bottomInset, dp).bottom
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
@@ -182,10 +182,10 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
         }
         val first = rows.firstOrNull()?.top ?: 0f
         bandBottom = if (first > m.gapY) first else 0f
-        val top = m.gapY / 2f + m.rowsHeight(digitsRow)
-        stripTop = top
-        val iconTop = top - m.gapY / 2f + m.iconTopGap
+        val strip = m.iconStrip(digitsRow, bottomInset, dp)
+        iconStrip = strip
         val d = m.iconDiameter
+        val iconTop = strip.centerY - d / 2f
         globeSlot = Slot(Cell(Tap.Globe), RectF(m.globeCenterX - d / 2f, iconTop, m.globeCenterX + d / 2f, iconTop + d))
         micSlot = Slot(Cell(Tap.Blank), RectF(m.micCenterX - d / 2f, iconTop, m.micCenterX + d / 2f, iconTop + d))
     }
@@ -204,7 +204,7 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
         }
         val first = keys.minOfOrNull { it.top } ?: 0f
         bandBottom = if (first - l.top > l.gapY) first - l.gapY / 2f else 0f
-        stripTop = l.rowsBottom(digitsRow) + l.gapY / 2f
+        iconStrip = null
         val cy = l.iconCenterY(digitsRow)
         val d = l.iconDiameter
         globeSlot = Slot(Cell(Tap.Globe), RectF(l.globeCenterX - d / 2f, cy - d / 2f, l.globeCenterX + d / 2f, cy + d / 2f))
@@ -673,17 +673,18 @@ class KeyPadView(context: Context, private val sink: KeySink) : View(context) {
                 if (x < l.side - l.gapX / 2f) return globeSlot
                 if (x > width - l.side + l.gapX / 2f) return if (micVisible) micSlot else null
             }
+            if (y >= l.rowsBottom(digitsRow) + l.gapY / 2f) return null
         }
-        if (y >= stripTop) {
-            // Альбомная: под рядами ничего нет (строки ✦ нет; глобус и микрофон — сбоку, в ряду ⇧ … ⌫).
-            if (land != null) return null
-            // Полоса под клавишами: от края до трети ширины за значком — глобус слева, микрофон справа.
-            val m = metrics
+        val strip = iconStrip
+        if (strip != null && y >= strip.top) {
+            if (y >= strip.bottom) return null
+            // Края длинной подсказки могут попасть в расширенную область микрофона.
+            val hasFix = placeFix()
             return when {
-                x < m.globeCenterX + width / 6f -> globeSlot
-                x > m.micCenterX - width / 6f && micVisible -> micSlot
-                // Между ними — плашка нейросети ✦ (портрет), если она есть.
-                placeFix() -> fixSlot
+                hasFix && fixSlot.box.contains(x, y) -> fixSlot
+                x < metrics.globeCenterX + width / 6f -> globeSlot
+                micVisible && strip.hitsMic(x, y) -> micSlot
+                hasFix -> fixSlot
                 else -> null
             }
         }
